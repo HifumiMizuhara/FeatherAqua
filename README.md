@@ -1,7 +1,7 @@
-# Transfem HRT PK Simulator (跨性别女性 HRT 血药浓度动力学模拟器)
+# FeatherAqua HRT PK Simulator (跨性别女性 HRT 血药浓度动力学模拟器)
 
 > 基于现代高精度 LC-MS/MS 质谱校准的跨性别女性女性化性别肯定激素治疗 (GAHT) 药代动力学 (PK) WebApp 模拟器。
-> 原生集成于 Featherline 药理学生态，同时提供完整的 **Vue 3 Web 交互应用** 与 **Python 纯算法模型**。
+> 原生集成完整的 **Vue 3 Web 交互应用** 与 **Python 纯算法模型**。
 
 ---
 

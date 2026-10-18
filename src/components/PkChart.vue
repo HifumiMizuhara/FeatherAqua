@@ -9,9 +9,10 @@ import {
   Layers,
   Sparkles,
   Download,
-  Eye,
-  EyeOff,
-  Maximize2
+  Crosshair,
+  SlidersHorizontal,
+  ChevronDown,
+  Clock
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -26,42 +27,87 @@ let chartInstance: echarts.ECharts | null = null;
 const timeWindow = ref<TimeWindowOption>('7d');
 const showBreakdown = ref<boolean>(false);
 const showCpa = ref<boolean>(true);
-const showTargetRange = ref<boolean>(true);
+const showNowLine = ref<boolean>(true);
 const showEventMarkers = ref<boolean>(true);
+
+// Target Range Customization
+const showTargetRange = ref<boolean>(true);
+const targetRangeMode = ref<'100-200' | '50-150' | 'custom'>('100-200');
+const customMin = ref<number>(80);
+const customMax = ref<number>(220);
+const isTargetMenuOpen = ref<boolean>(false);
+
+const activeTargetRange = computed(() => {
+  if (targetRangeMode.value === '100-200') {
+    return { min: 100, max: 200, label: '100 ~ 200 pg/mL (WPATH推荐)' };
+  } else if (targetRangeMode.value === '50-150') {
+    return { min: 50, max: 150, label: '50 ~ 150 pg/mL (保守/维持)' };
+  } else {
+    const min = Number(customMin.value) || 0;
+    const max = Number(customMax.value) || 300;
+    return { min, max, label: `${min} ~ ${max} pg/mL (自定义)` };
+  }
+});
 
 // Simulator instance
 const simulator = computed(() => {
   return new PkSimulator(props.events);
 });
 
+// Current Reference Time (Now)
+const nowTimestamp = ref<number>(Date.now());
+// Update now periodically (every 1 min)
+let timer: any = null;
+
 // Time range calculation
 const timeRangeBounds = computed(() => {
   const evs = props.events;
+  const nowH = nowTimestamp.value / (3600 * 1000);
+
   if (!evs || evs.length === 0) {
-    const nowH = Date.now() / (3600 * 1000);
-    return { startH: nowH - 168, endH: nowH + 24 };
+    return { startH: nowH - 168, endH: nowH + 24, stepH: 15 / 60 };
   }
 
   const times = evs.map(e => e.timeH);
-  const minH = Math.min(...times);
-  const maxH = Math.max(...times);
+  const minEventH = Math.min(...times);
+  const maxEventH = Math.max(...times);
 
-  // Buffer forward 24h to see post-dose kinetics
-  const endH = maxH + 24;
+  // If now is reasonably close to events (within 120 days), center/anchor around now
+  const isNowRelevant = Math.abs(nowH - maxEventH) < 24 * 120;
+  const anchorH = isNowRelevant ? nowH : maxEventH;
 
   if (timeWindow.value === '1d') {
-    return { startH: Math.max(minH, endH - 24 - 12), endH: endH, stepH: 5 / 60 };
+    // 24 hours back, 6 hours forward to see next trend
+    return {
+      startH: anchorH - 24,
+      endH: anchorH + 6,
+      stepH: 5 / 60, // 5 min step
+    };
   } else if (timeWindow.value === '7d') {
-    return { startH: Math.max(minH, endH - 7 * 24), endH: endH, stepH: 15 / 60 };
+    return {
+      startH: anchorH - 7 * 24,
+      endH: anchorH + 12,
+      stepH: 15 / 60, // 15 min step
+    };
   } else if (timeWindow.value === '15d') {
-    return { startH: Math.max(minH, endH - 15 * 24), endH: endH, stepH: 30 / 60 };
+    return {
+      startH: anchorH - 15 * 24,
+      endH: anchorH + 24,
+      stepH: 30 / 60, // 30 min step
+    };
   } else if (timeWindow.value === '30d') {
-    return { startH: Math.max(minH, endH - 30 * 24), endH: endH, stepH: 1.0 };
+    return {
+      startH: anchorH - 30 * 24,
+      endH: anchorH + 24,
+      stepH: 1.0, // 1 hour step
+    };
   } else {
     // All
-    const spanH = endH - minH;
-    const stepH = spanH > 24 * 60 ? 2.0 : spanH > 24 * 30 ? 1.0 : 0.25;
-    return { startH: minH - 6, endH: endH, stepH };
+    const startH = Math.min(minEventH - 6, anchorH - 24);
+    const endH = Math.max(maxEventH + 24, anchorH + 24);
+    const spanH = endH - startH;
+    const stepH = spanH > 24 * 90 ? 2.0 : spanH > 24 * 30 ? 1.0 : 0.25;
+    return { startH, endH, stepH };
   }
 });
 
@@ -69,6 +115,16 @@ const timeRangeBounds = computed(() => {
 const simulationPoints = computed<SimPoint[]>(() => {
   const { startH, endH, stepH } = timeRangeBounds.value;
   return simulator.value.simulateGrid(startH, endH, stepH);
+});
+
+// Current concentrations at "Now"
+const currentNowConcentration = computed(() => {
+  const nowH = nowTimestamp.value / (3600 * 1000);
+  return {
+    e2: simulator.value.concentrationAt(nowH),
+    cpa: simulator.value.cpaConcentrationAt(nowH),
+    timeStr: formatTimeH(nowH, 'yyyy-MM-dd HH:mm:ss'),
+  };
 });
 
 // Summary Stats for active window
@@ -118,8 +174,8 @@ function updateChartOptions() {
   const isDark = props.darkMode;
   const pts = simulationPoints.value;
   const { startH, endH } = timeRangeBounds.value;
+  const nowMs = nowTimestamp.value;
 
-  const timestamps = pts.map(p => p.timestampMs);
   const e2Data = pts.map(p => [p.timestampMs, Math.round(p.e2Total * 10) / 10]);
   const cpaData = pts.map(p => [p.timestampMs, Math.round(p.cpa * 10) / 10]);
 
@@ -152,6 +208,87 @@ function updateChartOptions() {
       }
     }
   }
+
+  // MarkLines: Target range lines + "Now" vertical line
+  const markLineData: any[] = [];
+
+  // 1. "Now" vertical line
+  if (showNowLine.value) {
+    markLineData.push({
+      name: '现在',
+      xAxis: nowMs,
+      lineStyle: {
+        color: '#f43f5e', // rose-500
+        width: 2,
+        type: 'dashed',
+      },
+      label: {
+        formatter: '📍 现在',
+        position: 'insideEndTop',
+        color: '#f43f5e',
+        fontWeight: 'bold',
+        fontSize: 12,
+        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+        padding: [3, 8],
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: 'rgba(244, 63, 94, 0.4)',
+      },
+    });
+  }
+
+  // 2. Target Range horizontal lines
+  if (showTargetRange.value) {
+    const { min, max } = activeTargetRange.value;
+    markLineData.push(
+      {
+        name: `目标下限 (${min} pg/mL)`,
+        yAxis: min,
+        lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
+        label: {
+          position: 'insideEndTop',
+          formatter: `目标下限: ${min} pg/mL`,
+          color: '#10b981',
+          fontSize: 11,
+          backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
+          padding: [2, 6],
+          borderRadius: 4,
+        },
+      },
+      {
+        name: `目标上限 (${max} pg/mL)`,
+        yAxis: max,
+        lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
+        label: {
+          position: 'insideEndTop',
+          formatter: `目标上限: ${max} pg/mL`,
+          color: '#10b981',
+          fontSize: 11,
+          backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
+          padding: [2, 6],
+          borderRadius: 4,
+        },
+      }
+    );
+  }
+
+  // MarkArea: Target range shaded band
+  const markAreaData = showTargetRange.value
+    ? [
+        [
+          {
+            name: '目标血药浓度区间',
+            yAxis: activeTargetRange.value.min,
+            itemStyle: {
+              color: isDark ? 'rgba(16, 185, 129, 0.09)' : 'rgba(16, 185, 129, 0.08)',
+            },
+          },
+          {
+            yAxis: activeTargetRange.value.max,
+          },
+        ],
+      ]
+    : [];
 
   const series: any[] = [];
 
@@ -186,24 +323,15 @@ function updateChartOptions() {
         formatter: (params: any) => params.value,
       },
     },
-    markLine: showTargetRange.value ? {
+    markLine: markLineData.length > 0 ? {
       silent: true,
-      symbol: 'none',
-      data: [
-        {
-          name: 'WPATH推荐谷浓度下限 (100 pg/mL)',
-          yAxis: 100,
-          lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
-          label: { position: 'insideEndTop', formatter: '{b}', color: '#10b981', fontSize: 11 }
-        },
-        {
-          name: 'WPATH推荐谷浓度上限 (200 pg/mL)',
-          yAxis: 200,
-          lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
-          label: { position: 'insideEndTop', formatter: '{b}', color: '#10b981', fontSize: 11 }
-        }
-      ]
-    } : undefined
+      symbol: ['none', 'none'],
+      data: markLineData,
+    } : undefined,
+    markArea: markAreaData.length > 0 ? {
+      silent: true,
+      data: markAreaData,
+    } : undefined,
   });
 
   // Breakdown routes (optional)
@@ -290,7 +418,7 @@ function updateChartOptions() {
         type: 'cross',
         crossStyle: { color: isDark ? '#64748b' : '#94a3b8' },
       },
-      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)',
+      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       borderColor: isDark ? '#334155' : '#e2e8f0',
       borderWidth: 1,
       textStyle: { color: isDark ? '#f1f5f9' : '#0f172a' },
@@ -298,7 +426,14 @@ function updateChartOptions() {
         if (!Array.isArray(params) || params.length === 0) return '';
         const timestamp = params[0].value[0];
         const dateStr = formatTimeH(timestamp / (3600 * 1000), 'yyyy-MM-dd HH:mm');
-        let html = `<div class="font-medium text-xs text-slate-500 mb-1">${dateStr}</div>`;
+        const isNearNow = Math.abs(timestamp - nowMs) < 6 * 60 * 1000;
+
+        let html = `
+          <div class="flex items-center justify-between gap-3 text-xs mb-1">
+            <span class="font-medium text-slate-500">${dateStr}</span>
+            ${isNearNow ? '<span class="px-1.5 py-0.2 bg-rose-500 text-white rounded text-[10px] font-bold">现在</span>' : ''}
+          </div>
+        `;
         for (const item of params) {
           const val = item.value[1];
           const unit = item.seriesName.includes('CPA') ? 'ng/mL' : 'pg/mL';
@@ -425,12 +560,24 @@ function exportImage() {
   });
   const a = document.createElement('a');
   a.href = url;
-  a.download = `HRT-PK-Simulation-${timeWindow.value}-${formatTimeH(Date.now() / 3600000, 'yyyyMMdd_HHmm')}.png`;
+  a.download = `FeatherAqua-HRT-Simulation-${timeWindow.value}-${formatTimeH(Date.now() / 3600000, 'yyyyMMdd_HHmm')}.png`;
   a.click();
 }
 
 watch(
-  () => [props.events, timeWindow.value, showBreakdown.value, showCpa.value, showTargetRange.value, showEventMarkers.value, props.darkMode],
+  () => [
+    props.events,
+    timeWindow.value,
+    showBreakdown.value,
+    showCpa.value,
+    showNowLine.value,
+    showTargetRange.value,
+    targetRangeMode.value,
+    customMin.value,
+    customMax.value,
+    showEventMarkers.value,
+    props.darkMode
+  ],
   () => {
     nextTick(() => {
       updateChartOptions();
@@ -443,10 +590,15 @@ onMounted(() => {
   nextTick(() => {
     initChart();
     window.addEventListener('resize', handleResize);
+    // Refresh current time every minute
+    timer = setInterval(() => {
+      nowTimestamp.value = Date.now();
+    }, 60000);
   });
 });
 
 onUnmounted(() => {
+  if (timer) clearInterval(timer);
   window.removeEventListener('resize', handleResize);
   chartInstance?.dispose();
 });
@@ -474,8 +626,108 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Right: Toggles & Export -->
+      <!-- Right: Toggles & Target Customization -->
       <div class="flex flex-wrap items-center gap-2">
+        <!-- "Now" Line Toggle -->
+        <button
+          @click="showNowLine = !showNowLine"
+          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
+          :class="showNowLine 
+            ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300 font-semibold' 
+            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
+          title="开关图表上的【现在】垂直标线"
+        >
+          <Clock class="w-3.5 h-3.5 text-rose-500" />
+          <span>“现在”竖线</span>
+        </button>
+
+        <!-- Target Range Dropdown Button -->
+        <div class="relative">
+          <button
+            @click="isTargetMenuOpen = !isTargetMenuOpen"
+            class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
+            :class="showTargetRange 
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 font-medium' 
+              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
+          >
+            <SlidersHorizontal class="w-3.5 h-3.5" />
+            <span>目标: {{ activeTargetRange.min }}~{{ activeTargetRange.max }}</span>
+            <ChevronDown class="w-3 h-3 ml-0.5 opacity-70" />
+          </button>
+
+          <!-- Target Range Menu Popover -->
+          <div
+            v-if="isTargetMenuOpen"
+            class="absolute right-0 top-full mt-2 w-64 p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-40 text-xs space-y-2.5"
+          >
+            <div class="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
+              <span>定制 E2 目标浓度区间</span>
+              <label class="flex items-center gap-1.5 cursor-pointer text-slate-500">
+                <input type="checkbox" v-model="showTargetRange" class="rounded text-emerald-600" />
+                <span>显示</span>
+              </label>
+            </div>
+
+            <!-- Presets -->
+            <div class="space-y-1">
+              <label
+                class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
+                :class="targetRangeMode === '100-200' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
+              >
+                <input type="radio" value="100-200" v-model="targetRangeMode" class="text-emerald-600" />
+                <span>100 ~ 200 pg/mL <span class="text-[10px] text-slate-400">(WPATH / 内分泌推荐)</span></span>
+              </label>
+
+              <label
+                class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
+                :class="targetRangeMode === '50-150' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
+              >
+                <input type="radio" value="50-150" v-model="targetRangeMode" class="text-emerald-600" />
+                <span>50 ~ 150 pg/mL <span class="text-[10px] text-slate-400">(保守 / 维持区间)</span></span>
+              </label>
+
+              <label
+                class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
+                :class="targetRangeMode === 'custom' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
+              >
+                <input type="radio" value="custom" v-model="targetRangeMode" class="text-emerald-600" />
+                <span>自定义区间...</span>
+              </label>
+            </div>
+
+            <!-- Custom Inputs -->
+            <div v-if="targetRangeMode === 'custom'" class="pt-1 flex items-center gap-2">
+              <div class="flex-1">
+                <span class="text-[10px] text-slate-400 block mb-0.5">下限 (Min)</span>
+                <input
+                  type="number"
+                  v-model.number="customMin"
+                  class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
+                />
+              </div>
+              <span class="text-slate-400 pt-3">~</span>
+              <div class="flex-1">
+                <span class="text-[10px] text-slate-400 block mb-0.5">上限 (Max)</span>
+                <input
+                  type="number"
+                  v-model.number="customMax"
+                  class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
+                />
+              </div>
+            </div>
+
+            <div class="pt-1 flex justify-end">
+              <button
+                @click="isTargetMenuOpen = false"
+                class="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-lg text-slate-700 dark:text-slate-200 text-xs"
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Route Breakdown -->
         <button
           @click="showBreakdown = !showBreakdown"
           class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
@@ -486,6 +738,7 @@ onUnmounted(() => {
           <Layers class="w-3.5 h-3.5" /> 途积分拆
         </button>
 
+        <!-- CPA Curve -->
         <button
           @click="showCpa = !showCpa"
           class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
@@ -496,17 +749,7 @@ onUnmounted(() => {
           <Sparkles class="w-3.5 h-3.5" /> CPA曲线
         </button>
 
-        <button
-          @click="showTargetRange = !showTargetRange"
-          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
-          :class="showTargetRange 
-            ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 font-medium' 
-            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
-          title="WPATH 目标区间 (100-200 pg/mL)"
-        >
-          目标区间
-        </button>
-
+        <!-- Event Markers -->
         <button
           @click="showEventMarkers = !showEventMarkers"
           class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -515,6 +758,7 @@ onUnmounted(() => {
           {{ showEventMarkers ? '隐藏标记' : '显示标记' }}
         </button>
 
+        <!-- Export Image -->
         <button
           @click="exportImage"
           class="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-all"
@@ -525,8 +769,21 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Active Window Stats Bar -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50/70 dark:bg-slate-800/40 p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
+    <!-- Active Window Stats Bar with "Now" Snapshot -->
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50/70 dark:bg-slate-800/40 p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
+      <!-- Now snapshot -->
+      <div class="border-r border-slate-200 dark:border-slate-700 pr-2">
+        <div class="text-rose-500 font-bold flex items-center gap-1">
+          <Clock class="w-3 h-3" /> “现在”此刻估算
+        </div>
+        <div class="text-base font-black text-rose-600 dark:text-rose-400 mt-0.5">
+          {{ currentNowConcentration.e2.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
+        </div>
+        <div class="text-[10px] text-slate-400 mt-0.5">
+          CPA: {{ currentNowConcentration.cpa.toFixed(1) }} ng/mL
+        </div>
+      </div>
+
       <div>
         <div class="text-slate-400 dark:text-slate-500 font-medium">E2 平均浓度 (C_avg)</div>
         <div class="text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5">

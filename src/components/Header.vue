@@ -33,7 +33,7 @@ const emit = defineEmits<{
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-base font-black tracking-tight text-slate-900 dark:text-white">
-              Featherline <span class="text-pink-600 dark:text-pink-400 font-extrabold">PK Simulator</span>
+              FeatherAqua <span class="text-pink-600 dark:text-pink-400 font-extrabold">PK Simulator</span>
             </h1>
             <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-semibold bg-pink-100 text-pink-700 dark:bg-pink-900/50 dark:text-pink-300 rounded-full">
               v1.0 LC-MS/MS 校准
