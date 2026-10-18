@@ -15,7 +15,11 @@ import {
   Clock,
   Plus,
   Upload,
-  Pill
+  Pill,
+  X,
+  Check,
+  TrendingDown,
+  AlertCircle
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -34,23 +38,26 @@ let chartInstance: echarts.ECharts | null = null;
 
 // Controls
 const timeWindow = ref<TimeWindowOption>('7d');
+const futureHours = ref<number>(48); // Future projection extension: 24h, 48h, 72h, 168h, 336h
 const showBreakdown = ref<boolean>(false);
 const showCpa = ref<boolean>(true);
 const showNowLine = ref<boolean>(true);
 const showEventMarkers = ref<boolean>(true);
 
-// Target Range Customization
+// Target Range Customization Modal
 const showTargetRange = ref<boolean>(true);
-const targetRangeMode = ref<'100-200' | '50-150' | 'custom'>('100-200');
+const targetRangeMode = ref<'100-200' | '50-150' | '200-300' | 'custom'>('100-200');
 const customMin = ref<number>(80);
 const customMax = ref<number>(220);
-const isTargetMenuOpen = ref<boolean>(false);
+const isTargetModalOpen = ref<boolean>(false);
 
 const activeTargetRange = computed(() => {
   if (targetRangeMode.value === '100-200') {
-    return { min: 100, max: 200, label: '100 ~ 200 pg/mL (WPATH推荐)' };
+    return { min: 100, max: 200, label: '100 ~ 200 pg/mL (WPATH标准)' };
   } else if (targetRangeMode.value === '50-150') {
     return { min: 50, max: 150, label: '50 ~ 150 pg/mL (保守/维持)' };
+  } else if (targetRangeMode.value === '200-300') {
+    return { min: 200, max: 300, label: '200 ~ 300 pg/mL (单药高雌)' };
   } else {
     const min = Number(customMin.value) || 0;
     const max = Number(customMax.value) || 300;
@@ -72,9 +79,10 @@ let timer: any = null;
 const timeRangeBounds = computed(() => {
   const evs = props.events;
   const nowH = nowTimestamp.value / (3600 * 1000);
+  const fH = Number(futureHours.value) || 48;
 
   if (!evs || evs.length === 0) {
-    return { startH: nowH - 168, endH: nowH + 24, stepH: 15 / 60 };
+    return { startH: nowH - 168, endH: nowH + fH, stepH: 15 / 60 };
   }
 
   const times = evs.map(e => e.timeH);
@@ -86,38 +94,104 @@ const timeRangeBounds = computed(() => {
   const anchorH = isNowRelevant ? nowH : maxEventH;
 
   if (timeWindow.value === '1d') {
-    // 24 hours back, 6 hours forward to see next trend
+    // 24 hours back, future extension for planning (at least max(fH, 24))
+    const extH = Math.max(fH, 24);
     return {
       startH: anchorH - 24,
-      endH: anchorH + 6,
-      stepH: 5 / 60, // 5 min step
+      endH: anchorH + extH,
+      stepH: extH > 48 ? 15 / 60 : 5 / 60,
     };
   } else if (timeWindow.value === '7d') {
+    const extH = Math.max(fH, 48);
     return {
       startH: anchorH - 7 * 24,
-      endH: anchorH + 12,
-      stepH: 15 / 60, // 15 min step
+      endH: anchorH + extH,
+      stepH: 15 / 60,
     };
   } else if (timeWindow.value === '15d') {
+    const extH = Math.max(fH, 72);
     return {
       startH: anchorH - 15 * 24,
-      endH: anchorH + 24,
-      stepH: 30 / 60, // 30 min step
+      endH: anchorH + extH,
+      stepH: 30 / 60,
     };
   } else if (timeWindow.value === '30d') {
+    const extH = Math.max(fH, 168);
     return {
       startH: anchorH - 30 * 24,
-      endH: anchorH + 24,
-      stepH: 1.0, // 1 hour step
+      endH: anchorH + extH,
+      stepH: 1.0,
     };
   } else {
     // All
     const startH = Math.min(minEventH - 6, anchorH - 24);
-    const endH = Math.max(maxEventH + 24, anchorH + 24);
+    const endH = Math.max(maxEventH, anchorH) + fH;
     const spanH = endH - startH;
     const stepH = spanH > 24 * 90 ? 2.0 : spanH > 24 * 30 ? 1.0 : 0.25;
     return { startH, endH, stepH };
   }
+});
+
+// Clinical & frequency planning calculation
+const futurePlanning = computed(() => {
+  const nowH = nowTimestamp.value / (3600 * 1000);
+  const targetMin = activeTargetRange.value.min;
+  const targetMax = activeTargetRange.value.max;
+  const currentE2 = simulator.value.concentrationAt(nowH);
+  const fH = Number(futureHours.value) || 48;
+
+  let dropBelowH: number | null = null;
+  let minFutureE2 = currentE2;
+  let minFutureH = nowH;
+  let maxFutureE2 = currentE2;
+
+  // Dense forward sampling to detect when curve dips below targetMin
+  const sampleCount = Math.min(Math.max(Math.round(fH * 6), 120), 600); // ~10 min steps
+  const dt = fH / sampleCount;
+
+  for (let i = 1; i <= sampleCount; i++) {
+    const t = nowH + i * dt;
+    const c = simulator.value.concentrationAt(t);
+    if (c < minFutureE2) {
+      minFutureE2 = c;
+      minFutureH = t;
+    }
+    if (c > maxFutureE2) {
+      maxFutureE2 = c;
+    }
+    if (currentE2 >= targetMin && c < targetMin && dropBelowH === null) {
+      dropBelowH = t;
+    }
+  }
+
+  let dropTimeDiffStr = '';
+  let dropTimeFormatted = '';
+  if (dropBelowH !== null) {
+    const diffHours = dropBelowH - nowH;
+    dropTimeFormatted = formatTimeH(dropBelowH, 'MM-dd HH:mm');
+    if (diffHours < 24) {
+      dropTimeDiffStr = `${diffHours.toFixed(1)}小时后`;
+    } else {
+      const days = (diffHours / 24).toFixed(1);
+      dropTimeDiffStr = `${days}天后 (${diffHours.toFixed(0)}小时)`;
+    }
+  }
+
+  return {
+    currentE2,
+    targetMin,
+    targetMax,
+    futureHours: fH,
+    dropBelowH,
+    dropTimeDiffStr,
+    dropTimeFormatted,
+    minFutureE2,
+    minFutureH,
+    minFutureFormatted: formatTimeH(minFutureH, 'MM-dd HH:mm'),
+    maxFutureE2,
+    isCurrentlyBelow: currentE2 < targetMin,
+    neverDropsInWindow: currentE2 >= targetMin && dropBelowH === null,
+  };
 });
 
 // Grid simulation data
@@ -438,12 +512,23 @@ function updateChartOptions() {
         if (!Array.isArray(params) || params.length === 0) return '';
         const timestamp = params[0].value[0];
         const dateStr = formatTimeH(timestamp / (3600 * 1000), 'yyyy-MM-dd HH:mm');
-        const isNearNow = Math.abs(timestamp - nowMs) < 6 * 60 * 1000;
+        const diffMs = timestamp - nowMs;
+        const diffHours = diffMs / (3600 * 1000);
+        const isNearNow = Math.abs(diffMs) < 6 * 60 * 1000;
+        const isFuture = diffMs >= 6 * 60 * 1000;
+
+        let badgeHtml = '';
+        if (isNearNow) {
+          badgeHtml = '<span class="px-1.5 py-0.5 bg-rose-500 text-white rounded text-[10px] font-bold">现在</span>';
+        } else if (isFuture) {
+          const futureTag = diffHours < 24 ? `+${diffHours.toFixed(1)}h` : `+${(diffHours / 24).toFixed(1)}d`;
+          badgeHtml = `<span class="px-1.5 py-0.5 bg-indigo-500 text-white rounded text-[10px] font-bold">未来预测 (${futureTag})</span>`;
+        }
 
         let html = `
-          <div class="flex items-center justify-between gap-3 text-xs mb-1">
+          <div class="flex items-center justify-between gap-3 text-xs mb-1.5 border-b border-slate-200/60 dark:border-slate-700/60 pb-1">
             <span class="font-medium text-slate-500">${dateStr}</span>
-            ${isNearNow ? '<span class="px-1.5 py-0.2 bg-rose-500 text-white rounded text-[10px] font-bold">现在</span>' : ''}
+            ${badgeHtml}
           </div>
         `;
         for (const item of params) {
@@ -491,7 +576,7 @@ function updateChartOptions() {
           const mm = d.getMinutes().toString().padStart(2, '0');
           const m = (d.getMonth() + 1).toString().padStart(2, '0');
           const day = d.getDate().toString().padStart(2, '0');
-          return timeWindow.value === '1d' ? `${hh}:${mm}` : `${m}-${day}\n${hh}:${mm}`;
+          return `${m}-${day}\n${hh}:${mm}`;
         },
       },
       splitLine: {
@@ -581,6 +666,7 @@ watch(
   () => [
     props.events,
     timeWindow.value,
+    futureHours.value,
     showBreakdown.value,
     showCpa.value,
     showNowLine.value,
@@ -620,27 +706,68 @@ onUnmounted(() => {
 <template>
   <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
     <!-- Chart Header & Action Toolbar -->
-    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 border-b border-slate-100 dark:border-slate-800/80 pb-3">
-      <!-- Top/Left: Time Window Selectors (Smooth horizontal scroll on mobile) -->
-      <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
-        <span class="text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
-          <Calendar class="w-3.5 h-3.5" /> 范围
-        </span>
-        <button
-          v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
-          :key="opt"
-          @click="timeWindow = opt"
-          class="px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg transition-all shrink-0"
-          :class="timeWindow === opt 
-            ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold' 
-            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
-        >
-          {{ opt === 'all' ? '全部' : opt.toUpperCase() }}
-        </button>
+    <div class="flex flex-col gap-2.5 border-b border-slate-100 dark:border-slate-800/80 pb-3">
+      <!-- Row 1: Time Window & Future Projection Extenders -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- History / Window Scope -->
+        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
+          <span class="text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+            <Calendar class="w-3.5 h-3.5" /> 历史视野
+          </span>
+          <button
+            v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
+            :key="opt"
+            @click="timeWindow = opt"
+            class="px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg transition-all shrink-0"
+            :class="timeWindow === opt 
+              ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold' 
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+          >
+            {{ opt === 'all' ? '全部历史' : opt.toUpperCase() }}
+          </button>
+        </div>
+
+        <!-- Future Extension Selector -->
+        <div class="flex items-center gap-1 bg-indigo-50/80 dark:bg-indigo-950/40 p-1 rounded-xl border border-indigo-100 dark:border-indigo-900/50 overflow-x-auto no-scrollbar shrink-0">
+          <span class="text-xs font-semibold px-2 text-indigo-600 dark:text-indigo-400 flex items-center gap-1 shrink-0">
+            <Clock class="w-3.5 h-3.5" /> 未来预测
+          </span>
+          <button
+            v-for="fh in [
+              { label: '+24h', val: 24, tip: '预测未来1天' },
+              { label: '+48h', val: 48, tip: '预测未来2天' },
+              { label: '+3天', val: 72, tip: '预测未来3天' },
+              { label: '+7天', val: 168, tip: '预测未来7天' },
+              { label: '+14天', val: 336, tip: '预测未来14天' },
+            ]"
+            :key="fh.val"
+            @click="futureHours = fh.val"
+            :title="fh.tip"
+            class="px-2 sm:px-2.5 py-1 text-xs font-medium rounded-lg transition-all shrink-0"
+            :class="futureHours === fh.val
+              ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 shadow-sm font-bold'
+              : 'text-indigo-600/80 dark:text-indigo-400/80 hover:text-indigo-900 dark:hover:text-white'"
+          >
+            {{ fh.label }}
+          </button>
+        </div>
       </div>
 
-      <!-- Bottom/Right: Toggles & Target Customization (Horizontal scroll on mobile) -->
+      <!-- Row 2: Toggles & Target Customization Trigger -->
       <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        <!-- Target Range Modal Button (Opens full bottom-sheet / modal to prevent overflow clipping on mobile) -->
+        <button
+          @click="isTargetModalOpen = true"
+          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0 shadow-sm"
+          :class="showTargetRange 
+            ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 font-semibold' 
+            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
+        >
+          <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>目标: {{ activeTargetRange.min }}~{{ activeTargetRange.max }} pg/mL</span>
+          <ChevronDown class="w-3 h-3 ml-0.5 opacity-70" />
+        </button>
+
         <!-- "Now" Line Toggle -->
         <button
           @click="showNowLine = !showNowLine"
@@ -654,98 +781,12 @@ onUnmounted(() => {
           <span>“现在”线</span>
         </button>
 
-        <!-- Target Range Dropdown Button -->
-        <div class="relative shrink-0">
-          <button
-            @click="isTargetMenuOpen = !isTargetMenuOpen"
-            class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
-            :class="showTargetRange 
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 font-medium' 
-              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
-          >
-            <SlidersHorizontal class="w-3.5 h-3.5" />
-            <span>目标: {{ activeTargetRange.min }}~{{ activeTargetRange.max }}</span>
-            <ChevronDown class="w-3 h-3 ml-0.5 opacity-70" />
-          </button>
-
-          <!-- Target Range Menu Popover -->
-          <div
-            v-if="isTargetMenuOpen"
-            class="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 w-72 sm:w-64 p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-40 text-xs space-y-2.5"
-          >
-            <div class="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-              <span>定制 E2 目标浓度区间</span>
-              <label class="flex items-center gap-1.5 cursor-pointer text-slate-500">
-                <input type="checkbox" v-model="showTargetRange" class="rounded text-emerald-600" />
-                <span>显示</span>
-              </label>
-            </div>
-
-            <!-- Presets -->
-            <div class="space-y-1">
-              <label
-                class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
-                :class="targetRangeMode === '100-200' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
-              >
-                <input type="radio" value="100-200" v-model="targetRangeMode" class="text-emerald-600" />
-                <span>100 ~ 200 pg/mL <span class="text-[10px] text-slate-400">(WPATH标准)</span></span>
-              </label>
-
-              <label
-                class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
-                :class="targetRangeMode === '50-150' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
-              >
-                <input type="radio" value="50-150" v-model="targetRangeMode" class="text-emerald-600" />
-                <span>50 ~ 150 pg/mL <span class="text-[10px] text-slate-400">(保守维持)</span></span>
-              </label>
-
-              <label
-                class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
-                :class="targetRangeMode === 'custom' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
-              >
-                <input type="radio" value="custom" v-model="targetRangeMode" class="text-emerald-600" />
-                <span>自定义区间...</span>
-              </label>
-            </div>
-
-            <!-- Custom Inputs -->
-            <div v-if="targetRangeMode === 'custom'" class="pt-1 flex items-center gap-2">
-              <div class="flex-1">
-                <span class="text-[10px] text-slate-400 block mb-0.5">下限 (Min)</span>
-                <input
-                  type="number"
-                  v-model.number="customMin"
-                  class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
-                />
-              </div>
-              <span class="text-slate-400 pt-3">~</span>
-              <div class="flex-1">
-                <span class="text-[10px] text-slate-400 block mb-0.5">上限 (Max)</span>
-                <input
-                  type="number"
-                  v-model.number="customMax"
-                  class="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
-                />
-              </div>
-            </div>
-
-            <div class="pt-1 flex justify-end">
-              <button
-                @click="isTargetMenuOpen = false"
-                class="px-3 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-lg text-slate-700 dark:text-slate-200 text-xs"
-              >
-                完成
-              </button>
-            </div>
-          </div>
-        </div>
-
         <!-- Route Breakdown -->
         <button
           @click="showBreakdown = !showBreakdown"
           class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0"
           :class="showBreakdown 
-            ? 'border-pink-300 bg-pink-50 text-pink-700 dark:border-pink-800 dark:bg-pink-950/50 dark:text-pink-300 font-medium' 
+            ? 'border-pink-300 bg-pink-50 text-pink-700 dark:border-pink-800 dark:bg-pink-950/50 dark:text-pink-300 font-semibold' 
             : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
         >
           <Layers class="w-3.5 h-3.5" /> 途积分拆
@@ -756,7 +797,7 @@ onUnmounted(() => {
           @click="showCpa = !showCpa"
           class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0"
           :class="showCpa 
-            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 font-medium' 
+            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 font-semibold' 
             : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
         >
           <Sparkles class="w-3.5 h-3.5" /> CPA曲线
@@ -779,6 +820,42 @@ onUnmounted(() => {
         >
           <Download class="w-3.5 h-3.5" /> 导出图片
         </button>
+      </div>
+    </div>
+
+    <!-- Frequency Planning Guide Card (Clinical Trough & Re-dose Advice) -->
+    <div
+      v-if="events.length > 0"
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-pink-50/70 via-indigo-50/50 to-slate-50/70 dark:from-pink-950/20 dark:via-indigo-950/20 dark:to-slate-800/40 rounded-xl border border-pink-100/80 dark:border-pink-900/40 text-xs shadow-sm"
+    >
+      <div class="flex items-start sm:items-center gap-2.5">
+        <div class="w-6 h-6 rounded-lg bg-pink-100 dark:bg-pink-900/60 text-pink-600 dark:text-pink-300 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+          <Sparkles class="w-3.5 h-3.5" />
+        </div>
+        <div class="text-slate-700 dark:text-slate-300 leading-relaxed">
+          <span class="font-bold text-slate-900 dark:text-slate-100 mr-1">用药频次规划建议:</span>
+          <template v-if="futurePlanning.isCurrentlyBelow">
+            <span class="text-amber-600 dark:text-amber-400 font-semibold">
+              当前实时浓度 ({{ currentNowConcentration.e2.toFixed(1) }} pg/mL) 低于目标下限 ({{ futurePlanning.targetMin }} pg/mL)，建议遵照医嘱按时补药。
+            </span>
+          </template>
+          <template v-else-if="futurePlanning.dropBelowH !== null">
+            <span>
+              预计浓度将于 <strong class="text-pink-600 dark:text-pink-400 font-bold">{{ futurePlanning.dropTimeFormatted }}</strong> (约 <strong class="text-pink-600 dark:text-pink-400 font-bold">{{ futurePlanning.dropTimeDiffStr }}</strong>) 跌破目标下限 {{ futurePlanning.targetMin }} pg/mL，建议在此时间前安排下一次服药以平抑低谷。
+            </span>
+          </template>
+          <template v-else>
+            <span class="text-emerald-700 dark:text-emerald-300 font-medium">
+              在未来 {{ futurePlanning.futureHours }} 小时内浓度均稳定维持在目标下限 ({{ futurePlanning.targetMin }} pg/mL) 之上，当前频次维持效果良好。
+            </span>
+          </template>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-pink-100/60 dark:border-pink-900/30">
+        <span>未来最低谷值预估:</span>
+        <span class="font-bold text-slate-800 dark:text-slate-200">{{ futurePlanning.minFutureE2.toFixed(1) }} pg/mL</span>
+        <span class="text-[10px] text-slate-400">({{ futurePlanning.minFutureFormatted }})</span>
       </div>
     </div>
 
@@ -867,4 +944,152 @@ onUnmounted(() => {
     </div>
   </div>
 
+  <!-- Target Range Customization Modal / Bottom Sheet (Teleported to body to avoid overflow clipping on mobile) -->
+  <Teleport to="body">
+    <div
+      v-if="isTargetModalOpen"
+      class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
+      @click.self="isTargetModalOpen = false"
+    >
+      <div
+        class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-md p-5 sm:p-6 space-y-4 max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden"
+      >
+        <!-- Modal Header -->
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-bold">
+              <SlidersHorizontal class="w-4 h-4" />
+            </div>
+            <div>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">设定 E2 目标浓度区间</h3>
+              <p class="text-xs text-slate-500">图表将呈现绿色高亮目标带及上下限标线</p>
+            </div>
+          </div>
+          <button
+            @click="isTargetModalOpen = false"
+            class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X class="w-5 h-5" />
+          </button>
+        </div>
+
+        <!-- Modal Body (Scrollable) -->
+        <div class="space-y-3.5 overflow-y-auto pr-1">
+          <!-- Toggle switch -->
+          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+            <div>
+              <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">启用图表目标区间指示</div>
+              <div class="text-[11px] text-slate-500">在曲线背景呈现半透明绿色范围与数值标线</div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" v-model="showTargetRange" class="sr-only peer" />
+              <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
+          </div>
+
+          <!-- Presets -->
+          <div class="space-y-2">
+            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">参考标准预设方案</label>
+            
+            <label
+              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
+              :class="targetRangeMode === '100-200' 
+                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
+                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
+            >
+              <div class="flex items-center gap-2.5">
+                <input type="radio" value="100-200" v-model="targetRangeMode" class="text-emerald-600" />
+                <div>
+                  <div class="text-xs font-bold">100 ~ 200 pg/mL</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">WPATH / 美国内分泌学会 / 国际跨性别诊疗推荐标准</div>
+                </div>
+              </div>
+            </label>
+
+            <label
+              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
+              :class="targetRangeMode === '50-150' 
+                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
+                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
+            >
+              <div class="flex items-center gap-2.5">
+                <input type="radio" value="50-150" v-model="targetRangeMode" class="text-emerald-600" />
+                <div>
+                  <div class="text-xs font-bold">50 ~ 150 pg/mL</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">保守起始 / 维持期 / 术后低剂量平稳维持</div>
+                </div>
+              </div>
+            </label>
+
+            <label
+              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
+              :class="targetRangeMode === '200-300' 
+                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
+                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
+            >
+              <div class="flex items-center gap-2.5">
+                <input type="radio" value="200-300" v-model="targetRangeMode" class="text-emerald-600" />
+                <div>
+                  <div class="text-xs font-bold">200 ~ 300 pg/mL</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">单药高雌疗法 (Estrogen Monotherapy，强力抑制促性腺)</div>
+                </div>
+              </div>
+            </label>
+
+            <label
+              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
+              :class="targetRangeMode === 'custom' 
+                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
+                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
+            >
+              <div class="flex items-center gap-2.5">
+                <input type="radio" value="custom" v-model="targetRangeMode" class="text-emerald-600" />
+                <div>
+                  <div class="text-xs font-bold">自定义个性化区间</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">手动指定适合您个人体质的目标下限与上限</div>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Custom Inputs -->
+          <div v-if="targetRangeMode === 'custom'" class="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center gap-3">
+            <div class="flex-1">
+              <span class="text-[11px] font-semibold text-slate-500 block mb-1">目标下限 (Min)</span>
+              <div class="relative">
+                <input
+                  type="number"
+                  v-model.number="customMin"
+                  class="w-full pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
+                />
+                <span class="absolute right-2 top-2 text-[10px] text-slate-400">pg/mL</span>
+              </div>
+            </div>
+            <span class="text-slate-400 pt-5">~</span>
+            <div class="flex-1">
+              <span class="text-[11px] font-semibold text-slate-500 block mb-1">目标上限 (Max)</span>
+              <div class="relative">
+                <input
+                  type="number"
+                  v-model.number="customMax"
+                  class="w-full pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
+                />
+                <span class="absolute right-2 top-2 text-[10px] text-slate-400">pg/mL</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Confirm Button -->
+        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+          <button
+            @click="isTargetModalOpen = false"
+            class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs sm:text-sm rounded-xl shadow transition-all flex items-center justify-center gap-1.5"
+          >
+            <Check class="w-4 h-4" /> 确定并应用区间
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
