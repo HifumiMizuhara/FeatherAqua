@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vue-tsc && vite build",
     "build:fat": "vue-tsc && vite build && cp dist/index.html dist/featheraqua-app.html",
+    "deploy:pages": "npm run build:fat && wrangler pages deploy dist --project-name featheraqua-pk",
     "preview": "vite preview",
     "test:pk": "tsx scripts/verify_pk.ts"
   },
@@ -29,6 +30,7 @@
     "typescript": "^5.4.5",
     "vite": "^5.2.8",
     "vite-plugin-singlefile": "^2.3.4",
-    "vue-tsc": "^2.0.13"
+    "vue-tsc": "^2.0.13",
+    "wrangler": "^4.151.1"
   }
 }
