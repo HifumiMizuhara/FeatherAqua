@@ -24,11 +24,33 @@ onUnmounted(() => {
 
 const simulator = computed(() => new PkSimulator(props.events));
 
-const latestEvent = computed(() => {
-  if (props.events.length === 0) return null;
-  const sorted = [...props.events].sort((a, b) => b.timeH - a.timeH);
-  return sorted[0];
+const latestE2Event = computed(() => {
+  const e2Events = props.events.filter(e => e.ester !== 'CPA');
+  if (e2Events.length === 0) return null;
+  return [...e2Events].sort((a, b) => b.timeH - a.timeH)[0];
 });
+
+const latestCpaEvent = computed(() => {
+  const cpaEvents = props.events.filter(e => e.ester === 'CPA');
+  if (cpaEvents.length === 0) return null;
+  return [...cpaEvents].sort((a, b) => b.timeH - a.timeH)[0];
+});
+
+function formatDiffText(ev: DoseEvent | null, currentNowH: number, emptyText: string): string {
+  if (!ev) return emptyText;
+  const diffH = currentNowH - ev.timeH;
+  if (diffH < 0) {
+    return '最近记录为计划用药';
+  } else if (diffH < 1) {
+    const mins = Math.max(1, Math.round(diffH * 60));
+    return `上次服药: ${mins}分钟前`;
+  } else if (diffH < 24) {
+    return `上次服药: ${diffH.toFixed(1)}小时前`;
+  } else {
+    const days = (diffH / 24).toFixed(1);
+    return `上次服药: ${days}天前`;
+  }
+}
 
 // Real-time "NOW" concentration status
 const currentStatus = computed(() => {
@@ -45,29 +67,13 @@ const currentStatus = computed(() => {
   );
   const activePatchesCount = patchesApplied.filter(p => !patchesRemoved.has(p.id)).length;
 
-  // Time elapsed since last dose
-  let doseTimeDiffText = '暂无用药记录';
-  if (latestEvent.value) {
-    const diffH = currentNowH - latestEvent.value.timeH;
-    if (diffH < 0) {
-      doseTimeDiffText = '最近记录为计划用药';
-    } else if (diffH < 1) {
-      const mins = Math.max(1, Math.round(diffH * 60));
-      doseTimeDiffText = `上次用药: ${mins}分钟前`;
-    } else if (diffH < 24) {
-      doseTimeDiffText = `上次用药: ${diffH.toFixed(1)}小时前`;
-    } else {
-      const days = (diffH / 24).toFixed(1);
-      doseTimeDiffText = `上次用药: ${days}天前`;
-    }
-  }
-
   return {
     e2: bd.total_pg_ml,
     cpa: bd.cpa_ng_ml,
     weight,
     activePatches: activePatchesCount,
-    doseTimeDiffText,
+    e2DoseDiffText: formatDiffText(latestE2Event.value, currentNowH, '暂无雌激素用药'),
+    cpaDoseDiffText: formatDiffText(latestCpaEvent.value, currentNowH, '未录入CPA记录'),
     nowTimeStr: formatTimeH(currentNowH, 'HH:mm'),
   };
 });
@@ -94,7 +100,7 @@ const currentStatus = computed(() => {
       </div>
       <div class="mt-1 flex items-center text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 gap-1 truncate">
         <Clock class="w-3 h-3 flex-shrink-0 text-slate-400" />
-        <span class="truncate">{{ currentStatus.doseTimeDiffText }}</span>
+        <span class="truncate">{{ currentStatus.e2DoseDiffText }}</span>
       </div>
     </div>
 
@@ -115,8 +121,9 @@ const currentStatus = computed(() => {
         </span>
         <span class="text-[10px] sm:text-xs font-bold text-indigo-500">ng/mL</span>
       </div>
-      <div class="mt-1 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-        38h 半衰期持续清除中
+      <div class="mt-1 flex items-center text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 gap-1 truncate">
+        <Clock class="w-3 h-3 flex-shrink-0 text-slate-400" />
+        <span class="truncate">{{ currentStatus.cpaDoseDiffText }}</span>
       </div>
     </div>
 
