@@ -8,10 +8,17 @@ import PkChart from './components/PkChart.vue';
 import EventTable from './components/EventTable.vue';
 import EventModal from './components/EventModal.vue';
 import ImportExportModal from './components/ImportExportModal.vue';
-import { Info, HelpCircle } from 'lucide-vue-next';
+import { Info } from 'lucide-vue-next';
 
-const STORAGE_KEY = 'featherline_hrt_data_pkg';
-const THEME_KEY = 'featherline_theme_dark';
+const STORAGE_KEY = 'featheraqua_hrt_user_data_v2';
+const THEME_KEY = 'featheraqua_theme_dark';
+
+const EMPTY_HRT_PACKAGE: FullHRTJson = {
+  format: 'transmtf-hrt-tracker',
+  schemaVersion: 1,
+  events: [],
+  settings: {},
+};
 
 // Theme state
 const isDark = ref<boolean>(false);
@@ -30,15 +37,15 @@ function applyTheme() {
   localStorage.setItem(THEME_KEY, isDark.value ? 'true' : 'false');
 }
 
-// Data state
-const hrtPackage = ref<FullHRTJson>(JSON.parse(JSON.stringify(DEFAULT_HRT_DATA)));
+// Data state: default is EMPTY (never auto-load example.json to avoid confusing users)
+const hrtPackage = ref<FullHRTJson>(JSON.parse(JSON.stringify(EMPTY_HRT_PACKAGE)));
 
 // Modals
 const isAddModalOpen = ref<boolean>(false);
 const editingEvent = ref<DoseEvent | null>(null);
 const isImportExportOpen = ref<boolean>(false);
 
-// Load from localStorage or defaults
+// Load from localStorage or empty
 onMounted(() => {
   // Theme init
   const savedTheme = localStorage.getItem(THEME_KEY);
@@ -49,7 +56,7 @@ onMounted(() => {
   }
   applyTheme();
 
-  // Data init
+  // Data init: only load user's explicitly saved data
   try {
     const savedData = localStorage.getItem(STORAGE_KEY);
     if (savedData) {
@@ -106,6 +113,18 @@ function handleDeleteEvent(id: string) {
   hrtPackage.value.events = hrtPackage.value.events.filter(e => e.id !== id);
 }
 
+function handleClearAll() {
+  if (!confirm('确定要清空当前的全部用药记录吗？此操作无法撤销。')) return;
+  hrtPackage.value = JSON.parse(JSON.stringify(EMPTY_HRT_PACKAGE));
+}
+
+function handleLoadExample() {
+  if (hrtPackage.value.events.length > 0) {
+    if (!confirm('当前已有用药记录，载入示例数据将覆盖现有记录，确定继续吗？')) return;
+  }
+  hrtPackage.value = JSON.parse(JSON.stringify(DEFAULT_HRT_DATA));
+}
+
 function handleImportPackage(pkg: FullHRTJson) {
   hrtPackage.value = pkg;
 }
@@ -130,6 +149,9 @@ function handleImportPackage(pkg: FullHRTJson) {
       <PkChart
         :events="hrtPackage.events"
         :dark-mode="isDark"
+        @open-add="handleOpenAdd"
+        @open-import="isImportExportOpen = true"
+        @load-example="handleLoadExample"
       />
 
       <!-- Events List Table -->
@@ -138,6 +160,8 @@ function handleImportPackage(pkg: FullHRTJson) {
         @add="handleOpenAdd"
         @edit="handleEditEvent"
         @delete="handleDeleteEvent"
+        @clear="handleClearAll"
+        @load-example="handleLoadExample"
       />
 
       <!-- Clinical & Literature Footnote -->

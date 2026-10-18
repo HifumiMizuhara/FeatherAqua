@@ -12,12 +12,21 @@ import {
   Crosshair,
   SlidersHorizontal,
   ChevronDown,
-  Clock
+  Clock,
+  Plus,
+  Upload,
+  Pill
 } from 'lucide-vue-next';
 
 const props = defineProps<{
   events: DoseEvent[];
   darkMode?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'openAdd'): void;
+  (e: 'openImport'): void;
+  (e: 'loadExample'): void;
 }>();
 
 const chartContainer = ref<HTMLDivElement | null>(null);
@@ -810,7 +819,45 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Chart Canvas Container -->
-    <div ref="chartContainer" class="w-full h-[430px] sm:h-[480px]"></div>
+    <!-- Chart Canvas Container & Empty State Guide -->
+    <div class="relative w-full h-[430px] sm:h-[480px]">
+      <div ref="chartContainer" class="w-full h-full"></div>
+
+      <!-- Empty State Guide Overlay -->
+      <div
+        v-if="events.length === 0"
+        class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-6 text-center z-10"
+      >
+        <div class="w-14 h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-3 shadow-inner">
+          <Pill class="w-7 h-7" />
+        </div>
+        <h4 class="text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
+          当前暂无用药记录
+        </h4>
+        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-5 leading-relaxed">
+          您可以直接录入个人用药记录，或导入现有的 JSON 历史文件；也可以随时载入示例数据体验模拟效果。
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            @click="emit('openAdd')"
+            class="px-4 py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
+          >
+            <Plus class="w-3.5 h-3.5" /> 录入第一条用药
+          </button>
+          <button
+            @click="emit('openImport')"
+            class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
+          >
+            <Upload class="w-3.5 h-3.5" /> 导入用药记录 (JSON)
+          </button>
+          <button
+            @click="emit('loadExample')"
+            class="px-3 py-2 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
+          >
+            <Sparkles class="w-3.5 h-3.5" /> 载入 example.json 示例数据演示
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

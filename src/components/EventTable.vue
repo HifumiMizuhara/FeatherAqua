@@ -21,6 +21,7 @@ const emit = defineEmits<{
   (e: 'edit', event: DoseEvent): void;
   (e: 'delete', id: string): void;
   (e: 'clear'): void;
+  (e: 'loadExample'): void;
 }>();
 
 const filterRoute = ref<string>('all');
@@ -101,6 +102,21 @@ function getDetailsText(ev: DoseEvent): string {
 
       <!-- Action Buttons -->
       <div class="flex items-center gap-2">
+        <button
+          v-if="events.length === 0"
+          @click="emit('loadExample')"
+          class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all"
+        >
+          载入 example.json 演示
+        </button>
+        <button
+          v-if="events.length > 0"
+          @click="emit('clear')"
+          class="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+          title="清空当前所有用药记录"
+        >
+          <Trash2 class="w-3.5 h-3.5" /> 清空记录
+        </button>
         <button
           @click="emit('add')"
           class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
