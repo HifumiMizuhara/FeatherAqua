@@ -81,12 +81,18 @@ npm run dev
 
 打开浏览器访问输出的本地地址（默认 `http://localhost:5173`）即可立即体验！
 
-### 2. 构建生产静态包
+### 2. 构建单文件离线 HTML (Fat HTML)
 
 ```bash
 npm run build
+# 或构建并生成命名文件：
+npm run build:fat
 ```
-构建结果输出于 `dist/` 目录，可直接部署于 GitHub Pages、Vercel 或任意静态 Web 托管服务。
+
+构建后将在 `dist/` 目录下生成完全内联的单文件 HTML：
+- [`dist/index.html`](file:///home/hifumi-mizuhara/%E3%83%89%E3%82%AD%E3%83%A5%E3%83%A1%E3%83%B3%E3%83%88/Projects/Featherline/models/dist/index.html) 或 [`dist/featheraqua-app.html`](file:///home/hifumi-mizuhara/%E3%83%89%E3%82%AD%E3%83%A5%E3%83%A1%E3%83%B3%E3%83%88/Projects/Featherline/models/dist/featheraqua-app.html) (约 1.2MB)
+- **零外部资源依赖**：所有的 Vue 运行时、ECharts 图表引擎、Tailwind 样式表及图标均已内联嵌入该 HTML。
+- **即点即用**：无需任何网络或本地静态服务器，直接在电脑或手机上双击 `file://` 打开即可使用，亦可直接通过社交软件分享发送单文件。
 
 ### 3. 运行 Python 模型自测
 
