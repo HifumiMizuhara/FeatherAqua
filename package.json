@@ -1,0 +1,32 @@
+{
+  "name": "transfem-hrt-pk-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Clinically Calibrated Pharmacokinetic (PK) WebApp Simulator for Transfem GAHT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc && vite build",
+    "preview": "vite preview",
+    "test:pk": "tsx scripts/verify_pk.ts"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "date-fns": "^3.6.0",
+    "echarts": "^5.5.0",
+    "lucide-vue-next": "^0.368.0",
+    "tailwind-merge": "^2.2.2",
+    "vue": "^3.4.21"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.7",
+    "@vitejs/plugin-vue": "^5.0.4",
+    "autoprefixer": "^10.4.19",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.4.5",
+    "vite": "^5.2.8",
+    "vue-tsc": "^2.0.13"
+  }
+}

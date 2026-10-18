@@ -1,0 +1,176 @@
+<script setup lang="ts">
+import { ref, watch, onMounted } from 'vue';
+import { DoseEvent, FullHRTJson } from './types';
+import { DEFAULT_HRT_DATA } from './data/defaultData';
+import Header from './components/Header.vue';
+import MetricsCards from './components/MetricsCards.vue';
+import PkChart from './components/PkChart.vue';
+import EventTable from './components/EventTable.vue';
+import EventModal from './components/EventModal.vue';
+import ImportExportModal from './components/ImportExportModal.vue';
+import { Info, HelpCircle } from 'lucide-vue-next';
+
+const STORAGE_KEY = 'featherline_hrt_data_pkg';
+const THEME_KEY = 'featherline_theme_dark';
+
+// Theme state
+const isDark = ref<boolean>(false);
+
+function toggleTheme() {
+  isDark.value = !isDark.value;
+  applyTheme();
+}
+
+function applyTheme() {
+  if (isDark.value) {
+    document.documentElement.classList.add('dark');
+  } else {
+    document.documentElement.classList.remove('dark');
+  }
+  localStorage.setItem(THEME_KEY, isDark.value ? 'true' : 'false');
+}
+
+// Data state
+const hrtPackage = ref<FullHRTJson>(JSON.parse(JSON.stringify(DEFAULT_HRT_DATA)));
+
+// Modals
+const isAddModalOpen = ref<boolean>(false);
+const editingEvent = ref<DoseEvent | null>(null);
+const isImportExportOpen = ref<boolean>(false);
+
+// Load from localStorage or defaults
+onMounted(() => {
+  // Theme init
+  const savedTheme = localStorage.getItem(THEME_KEY);
+  if (savedTheme !== null) {
+    isDark.value = savedTheme === 'true';
+  } else {
+    isDark.value = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  applyTheme();
+
+  // Data init
+  try {
+    const savedData = localStorage.getItem(STORAGE_KEY);
+    if (savedData) {
+      const parsed = JSON.parse(savedData);
+      if (parsed && Array.isArray(parsed.events)) {
+        hrtPackage.value = parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Failed to load cached HRT data:', e);
+  }
+});
+
+// Watch and persist
+watch(
+  hrtPackage,
+  (val) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
+    } catch (e) {
+      console.warn('Failed to persist HRT data:', e);
+    }
+  },
+  { deep: true }
+);
+
+// Event Handlers
+function handleOpenAdd() {
+  editingEvent.value = null;
+  isAddModalOpen.value = true;
+}
+
+function handleEditEvent(ev: DoseEvent) {
+  editingEvent.value = ev;
+  isAddModalOpen.value = true;
+}
+
+function handleSaveEvent(saved: DoseEvent) {
+  const events = [...hrtPackage.value.events];
+  const idx = events.findIndex(e => e.id === saved.id);
+  if (idx >= 0) {
+    events[idx] = saved;
+  } else {
+    events.push(saved);
+  }
+  events.sort((a, b) => a.timeH - b.timeH);
+  hrtPackage.value.events = events;
+  isAddModalOpen.value = false;
+  editingEvent.value = null;
+}
+
+function handleDeleteEvent(id: string) {
+  if (!confirm('确定要删除这条用药记录吗？')) return;
+  hrtPackage.value.events = hrtPackage.value.events.filter(e => e.id !== id);
+}
+
+function handleImportPackage(pkg: FullHRTJson) {
+  hrtPackage.value = pkg;
+}
+</script>
+
+<template>
+  <div class="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 transition-colors">
+    <!-- Top Header Navigation -->
+    <Header
+      :dark-mode="isDark"
+      @toggle-dark="toggleTheme"
+      @open-add-modal="handleOpenAdd"
+      @open-import-export="isImportExportOpen = true"
+    />
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <!-- Status Cards Summary -->
+      <MetricsCards :events="hrtPackage.events" />
+
+      <!-- Interactive PK Chart (1d, 7d, 15d, 30d, all) -->
+      <PkChart
+        :events="hrtPackage.events"
+        :dark-mode="isDark"
+      />
+
+      <!-- Events List Table -->
+      <EventTable
+        :events="hrtPackage.events"
+        @add="handleOpenAdd"
+        @edit="handleEditEvent"
+        @delete="handleDeleteEvent"
+      />
+
+      <!-- Clinical & Literature Footnote -->
+      <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-2">
+        <div class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
+          <Info class="w-4 h-4 text-pink-500" />
+          <span>科学来源与药代动力学计算模型校准说明</span>
+        </div>
+        <p class="leading-relaxed">
+          本模型基于现代高精度液相色谱-串联质谱 (LC-MS/MS) 临床文献校准。
+          舌下含服采用双路径 Bateman 房室模型（Doll et al. 2022, Cirrincione et al. 2021）；
+          口服途径拟合肝脏首过代谢及硫酸雌酮迟滞储库（Kuhnz et al. 1993）；
+          透皮贴剂支持零级恒定释放模型（Hisamitsu Estrana 标定）；
+          肌注/皮下注射基于两相迟滞水解动力学（Oriowo 1980, Schiavon 1988）；
+          醋酸环丙孕酮 (CPA) 采用 38 小时终末消除半衰期模型。
+        </p>
+      </div>
+    </main>
+
+    <!-- Modals -->
+    <EventModal
+      :is-open="isAddModalOpen"
+      :edit-event="editingEvent"
+      :existing-events="hrtPackage.events"
+      @close="isAddModalOpen = false"
+      @save="handleSaveEvent"
+    />
+
+    <ImportExportModal
+      :is-open="isImportExportOpen"
+      :current-package="hrtPackage"
+      @close="isImportExportOpen = false"
+      @import="handleImportPackage"
+    />
+  </div>
+</template>
