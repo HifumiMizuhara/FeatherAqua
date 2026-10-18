@@ -132,32 +132,32 @@ function copyToClipboard() {
 </script>
 
 <template>
-  <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+  <div v-if="isOpen" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+    <div class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
       <!-- Header with Tabs -->
-      <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
         <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-xl bg-pink-100 dark:bg-pink-900/50 flex items-center justify-center text-pink-600 dark:text-pink-300">
+          <div class="w-8 h-8 rounded-xl bg-pink-100 dark:bg-pink-900/50 flex items-center justify-center text-pink-600 dark:text-pink-300 shrink-0">
             <FileJson class="w-4 h-4" />
           </div>
           <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
             <button
               @click="activeTab = 'import'"
-              class="px-3 py-1 text-xs font-semibold rounded-lg transition-all"
+              class="px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-lg transition-all"
               :class="activeTab === 'import' 
                 ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
             >
-              导入记录 (JSON)
+              导入 (JSON)
             </button>
             <button
               @click="activeTab = 'export'"
-              class="px-3 py-1 text-xs font-semibold rounded-lg transition-all"
+              class="px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-lg transition-all"
               :class="activeTab === 'export' 
                 ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
             >
-              导出记录 (JSON)
+              导出 (JSON)
             </button>
           </div>
         </div>
@@ -170,22 +170,22 @@ function copyToClipboard() {
       </div>
 
       <!-- Tab Content: IMPORT -->
-      <div v-if="activeTab === 'import'" class="p-6 overflow-y-auto space-y-4">
+      <div v-if="activeTab === 'import'" class="p-4 sm:p-6 overflow-y-auto space-y-4">
         <!-- Drag & Drop Zone -->
         <div
           @dragover.prevent="isDragging = true"
           @dragleave.prevent="isDragging = false"
           @drop.prevent="handleFileDrop"
-          class="border-2 border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer flex flex-col items-center justify-center"
+          class="border-2 border-dashed rounded-2xl p-4 sm:p-6 text-center transition-all cursor-pointer flex flex-col items-center justify-center"
           :class="isDragging 
             ? 'border-pink-500 bg-pink-50/50 dark:bg-pink-950/20' 
             : 'border-slate-200 dark:border-slate-700 hover:border-pink-400 dark:hover:border-pink-600'"
         >
-          <Upload class="w-8 h-8 text-pink-500 mb-2" />
-          <p class="text-sm font-semibold text-slate-700 dark:text-slate-200">
-            拖拽 example.json 或用药数据文件至此处
+          <Upload class="w-7 h-7 sm:w-8 sm:h-8 text-pink-500 mb-2" />
+          <p class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200">
+            拖拽 JSON 文件至此处
           </p>
-          <p class="text-xs text-slate-400 mt-1">或者点击选择本地文件上传</p>
+          <p class="text-[11px] sm:text-xs text-slate-400 mt-1">或者点击下方选择本地文件</p>
           <input
             type="file"
             accept=".json,application/json"
@@ -208,9 +208,9 @@ function copyToClipboard() {
           </label>
           <textarea
             v-model="pastedJsonText"
-            rows="5"
+            rows="4"
             placeholder="{\n  &quot;format&quot;: &quot;transmtf-hrt-tracker&quot;,\n  &quot;schemaVersion&quot;: 1,\n  &quot;events&quot;: [...]\n}"
-            class="w-full p-3 font-mono text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            class="w-full p-3 font-mono text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
           ></textarea>
         </div>
 
@@ -221,23 +221,23 @@ function copyToClipboard() {
         </div>
 
         <!-- Reset to default button -->
-        <div class="flex items-center justify-between pt-2">
+        <div class="flex items-center justify-between pt-1">
           <button
             type="button"
             @click="loadDefaultExample"
             class="flex items-center gap-1.5 text-xs font-medium text-pink-600 dark:text-pink-400 hover:underline"
           >
-            <RotateCcw class="w-3.5 h-3.5" /> 载入系统内置 example.json 数据
+            <RotateCcw class="w-3.5 h-3.5" /> 载入系统内置 example.json 示例数据
           </button>
         </div>
       </div>
 
       <!-- Tab Content: EXPORT -->
-      <div v-if="activeTab === 'export'" class="p-6 overflow-y-auto space-y-4">
+      <div v-if="activeTab === 'export'" class="p-4 sm:p-6 overflow-y-auto space-y-4">
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              当前导出的 JSON 记录 (包含 {{ currentPackage.events.length }} 条事件与完整元数据):
+              当前导出的 JSON 记录 (包含 {{ currentPackage.events.length }} 条事件与元数据):
             </label>
             <button
               @click="copyToClipboard"
@@ -251,8 +251,8 @@ function copyToClipboard() {
           <textarea
             readonly
             :value="exportJsonString"
-            rows="10"
-            class="w-full p-3 font-mono text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none select-all"
+            rows="8"
+            class="w-full p-3 font-mono text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none select-all"
           ></textarea>
         </div>
 
@@ -263,7 +263,7 @@ function copyToClipboard() {
       </div>
 
       <!-- Footer -->
-      <div class="px-6 py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50/50 dark:bg-slate-900/50">
+      <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50/50 dark:bg-slate-900/50">
         <button
           type="button"
           @click="emit('close')"
@@ -275,7 +275,7 @@ function copyToClipboard() {
           v-if="activeTab === 'import'"
           type="button"
           @click="processImport()"
-          class="flex items-center gap-1.5 px-5 py-2 text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
+          class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
         >
           <Upload class="w-4 h-4" /> 确认导入并覆盖元数据
         </button>
@@ -283,7 +283,7 @@ function copyToClipboard() {
           v-if="activeTab === 'export'"
           type="button"
           @click="downloadJsonFile"
-          class="flex items-center gap-1.5 px-5 py-2 text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
+          class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
         >
           <Download class="w-4 h-4" /> 下载 .json 文件
         </button>

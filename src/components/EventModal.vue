@@ -140,10 +140,10 @@ function handleSubmit() {
 </script>
 
 <template>
-  <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+  <div v-if="isOpen" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+    <div class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
       <!-- Modal Header -->
-      <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="w-8 h-8 rounded-xl bg-pink-100 dark:bg-pink-900/50 flex items-center justify-center text-pink-600 dark:text-pink-300">
             <Plus class="w-4 h-4" />
@@ -164,7 +164,7 @@ function handleSubmit() {
       </div>
 
       <!-- Modal Body -->
-      <div class="p-6 overflow-y-auto space-y-4">
+      <div class="p-4 sm:p-6 overflow-y-auto space-y-4">
         <!-- Preset Shortcuts -->
         <div v-if="!editEvent">
           <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1">
@@ -190,7 +190,7 @@ function handleSubmit() {
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">给药途径 (Route)</label>
             <select
               v-model="route"
-              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
             >
               <option value="sublingual">舌下含服 (Sublingual)</option>
               <option value="oral">口服吞服 (Oral)</option>
@@ -206,7 +206,7 @@ function handleSubmit() {
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">药物化合物 (Compound / Ester)</label>
             <select
               v-model="ester"
-              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
             >
               <option v-for="(info, key) in ESTER_LABELS" :key="key" :value="key">
                 {{ key }} - {{ info.full }}
@@ -226,10 +226,10 @@ function handleSubmit() {
               step="0.05"
               min="0"
               v-model.number="doseMG"
-              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
               required
             />
-            <span class="absolute right-3 top-2 text-xs text-slate-400">mg</span>
+            <span class="absolute right-3 top-2.5 text-xs text-slate-400">mg</span>
           </div>
         </div>
 
@@ -244,10 +244,10 @@ function handleSubmit() {
               step="1"
               min="1"
               v-model.number="releaseRateUGPerDay"
-              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
               placeholder="例如 50"
             />
-            <span class="absolute right-3 top-2 text-xs text-slate-400">µg/day</span>
+            <span class="absolute right-3 top-2.5 text-xs text-slate-400">µg/day</span>
           </div>
           <p class="text-[11px] text-slate-400 mt-1">例如常见贴剂：50µg/日 或 100µg/日</p>
         </div>
@@ -259,7 +259,7 @@ function handleSubmit() {
           </label>
           <select
             v-model="patchRemovalFor"
-            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
           >
             <option value="">自动关联最近贴上的贴片</option>
             <option v-for="p in availableActivePatches" :key="p.id" :value="p.id">
@@ -275,7 +275,7 @@ function handleSubmit() {
           </label>
           <select
             v-model.number="sublingualTier"
-            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
           >
             <option :value="0">快速含服 (~2 min, 多数咽下, θ=0.005)</option>
             <option :value="1">随性含服 (~5 min, θ=0.015)</option>
@@ -292,7 +292,7 @@ function handleSubmit() {
           <input
             type="number"
             v-model.number="gelAreaCm2"
-            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
             placeholder="默认 750 cm² (两只大腿内侧/手臂)"
           />
         </div>
@@ -304,7 +304,7 @@ function handleSubmit() {
             <input
               type="datetime-local"
               v-model="dateTimeStr"
-              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+              class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
               required
             />
           </div>
@@ -318,17 +318,17 @@ function handleSubmit() {
                 min="30"
                 max="200"
                 v-model.number="weightKG"
-                class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+                class="w-full px-3 py-2 text-base sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
                 required
               />
-              <span class="absolute right-3 top-2 text-xs text-slate-400">kg</span>
+              <span class="absolute right-3 top-2.5 text-xs text-slate-400">kg</span>
             </div>
           </div>
         </div>
       </div>
 
       <!-- Modal Footer -->
-      <div class="px-6 py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50/50 dark:bg-slate-900/50">
+      <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50/50 dark:bg-slate-900/50">
         <button
           type="button"
           @click="emit('close')"

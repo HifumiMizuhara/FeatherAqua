@@ -24,23 +24,23 @@ const emit = defineEmits<{
   <header class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 transition-colors">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
       <!-- Left: Logo & Title -->
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-pink-500 to-indigo-500 p-0.5 shadow-md shadow-pink-500/20 flex items-center justify-center">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 sm:w-10 sm:h-10 flex-shrink-0 rounded-2xl bg-gradient-to-tr from-pink-500 to-indigo-500 p-0.5 shadow-md shadow-pink-500/20 flex items-center justify-center">
           <div class="w-full h-full bg-white dark:bg-slate-900 rounded-[14px] flex items-center justify-center">
-            <HeartPulse class="w-5 h-5 text-pink-500 animate-pulse" />
+            <HeartPulse class="w-4 h-4 sm:w-5 sm:h-5 text-pink-500 animate-pulse" />
           </div>
         </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-base font-black tracking-tight text-slate-900 dark:text-white">
-              FeatherAqua <span class="text-pink-600 dark:text-pink-400 font-extrabold">PK Simulator</span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <h1 class="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
+              FeatherAqua <span class="text-pink-600 dark:text-pink-400 font-extrabold">PK</span>
             </h1>
-            <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-semibold bg-pink-100 text-pink-700 dark:bg-pink-900/50 dark:text-pink-300 rounded-full">
+            <span class="hidden md:inline-block px-2 py-0.5 text-[10px] font-semibold bg-pink-100 text-pink-700 dark:bg-pink-900/50 dark:text-pink-300 rounded-full">
               v1.0 LC-MS/MS 校准
             </span>
           </div>
-          <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
-            跨性别女性 (Transfem GAHT) 多途径血中雌二醇 & CPA 动力学模拟
+          <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 hidden sm:block truncate">
+            跨性别女性 (Transfem GAHT) 血药浓度动力学模拟
           </p>
         </div>
       </div>

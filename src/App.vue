@@ -141,7 +141,7 @@ function handleImportPackage(pkg: FullHRTJson) {
     />
 
     <!-- Main Content -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-3.5 sm:py-6 space-y-3.5 sm:space-y-6">
       <!-- Status Cards Summary -->
       <MetricsCards :events="hrtPackage.events" />
 

@@ -419,10 +419,13 @@ function updateChartOptions() {
     });
   }
 
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+
   const option: echarts.EChartsOption = {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
+      confine: true, // Prevent tooltip overflow on mobile screens
       axisPointer: {
         type: 'cross',
         crossStyle: { color: isDark ? '#64748b' : '#94a3b8' },
@@ -430,7 +433,7 @@ function updateChartOptions() {
       backgroundColor: isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       borderColor: isDark ? '#334155' : '#e2e8f0',
       borderWidth: 1,
-      textStyle: { color: isDark ? '#f1f5f9' : '#0f172a' },
+      textStyle: { color: isDark ? '#f1f5f9' : '#0f172a', fontSize: isMobile ? 11 : 12 },
       formatter: (params: any) => {
         if (!Array.isArray(params) || params.length === 0) return '';
         const timestamp = params[0].value[0];
@@ -461,18 +464,18 @@ function updateChartOptions() {
     },
     legend: {
       top: 0,
-      right: 16,
+      right: isMobile ? 4 : 16,
       textStyle: {
         color: isDark ? '#cbd5e1' : '#475569',
-        fontSize: 12,
+        fontSize: isMobile ? 10 : 12,
       },
       icon: 'roundRect',
     },
     grid: {
-      left: '4%',
-      right: '4%',
-      top: 48,
-      bottom: 60,
+      left: isMobile ? 38 : '4%',
+      right: isMobile ? (showCpa.value ? 38 : 12) : '4%',
+      top: isMobile ? 36 : 48,
+      bottom: isMobile ? 42 : 60,
       containLabel: true,
     },
     xAxis: {
@@ -481,6 +484,7 @@ function updateChartOptions() {
       axisLine: { lineStyle: { color: isDark ? '#334155' : '#cbd5e1' } },
       axisLabel: {
         color: isDark ? '#94a3b8' : '#64748b',
+        fontSize: isMobile ? 10 : 11,
         formatter: (val: number) => {
           const d = new Date(val);
           const hh = d.getHours().toString().padStart(2, '0');
@@ -501,16 +505,16 @@ function updateChartOptions() {
     yAxis: [
       {
         type: 'value',
-        name: '雌二醇 E2 (pg/mL)',
+        name: isMobile ? 'E2 (pg/mL)' : '雌二醇 E2 (pg/mL)',
         nameTextStyle: {
           color: '#ec4899',
-          padding: [0, 0, 0, 10],
-          fontSize: 12,
+          padding: isMobile ? [0, 0, 0, 0] : [0, 0, 0, 10],
+          fontSize: isMobile ? 10 : 12,
           fontWeight: 'bold',
         },
         position: 'left',
         axisLine: { show: true, lineStyle: { color: '#ec4899' } },
-        axisLabel: { color: isDark ? '#94a3b8' : '#64748b' },
+        axisLabel: { color: isDark ? '#94a3b8' : '#64748b', fontSize: isMobile ? 10 : 11 },
         splitLine: {
           show: true,
           lineStyle: {
@@ -520,17 +524,17 @@ function updateChartOptions() {
       },
       {
         type: 'value',
-        name: '抗雄 CPA (ng/mL)',
+        name: isMobile ? 'CPA (ng/mL)' : '抗雄 CPA (ng/mL)',
         nameTextStyle: {
           color: '#6366f1',
-          padding: [0, 10, 0, 0],
-          fontSize: 12,
+          padding: isMobile ? [0, 0, 0, 0] : [0, 10, 0, 0],
+          fontSize: isMobile ? 10 : 12,
           fontWeight: 'bold',
         },
         position: 'right',
         show: showCpa.value,
         axisLine: { show: true, lineStyle: { color: '#6366f1' } },
-        axisLabel: { color: isDark ? '#94a3b8' : '#64748b' },
+        axisLabel: { color: isDark ? '#94a3b8' : '#64748b', fontSize: isMobile ? 10 : 11 },
         splitLine: { show: false },
       },
     ],
@@ -538,13 +542,13 @@ function updateChartOptions() {
       {
         type: 'slider',
         show: true,
-        bottom: 8,
-        height: 20,
+        bottom: isMobile ? 2 : 8,
+        height: isMobile ? 14 : 20,
         borderColor: 'transparent',
         backgroundColor: isDark ? '#1e293b' : '#f1f5f9',
         fillerColor: isDark ? 'rgba(236, 72, 153, 0.25)' : 'rgba(236, 72, 153, 0.2)',
         handleStyle: { color: '#ec4899' },
-        textStyle: { color: isDark ? '#94a3b8' : '#64748b' },
+        textStyle: { color: isDark ? '#94a3b8' : '#64748b', fontSize: isMobile ? 9 : 11 },
       },
       {
         type: 'inside',
@@ -614,19 +618,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 p-5 flex flex-col gap-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
     <!-- Chart Header & Action Toolbar -->
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80 pb-3">
-      <!-- Left: Time Window Selectors -->
-      <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-        <span class="text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 flex items-center gap-1">
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 border-b border-slate-100 dark:border-slate-800/80 pb-3">
+      <!-- Top/Left: Time Window Selectors (Smooth horizontal scroll on mobile) -->
+      <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
+        <span class="text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
           <Calendar class="w-3.5 h-3.5" /> 范围
         </span>
         <button
           v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
           :key="opt"
           @click="timeWindow = opt"
-          class="px-3 py-1 text-xs font-medium rounded-lg transition-all"
+          class="px-2.5 sm:px-3 py-1 text-xs font-medium rounded-lg transition-all shrink-0"
           :class="timeWindow === opt 
             ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold' 
             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
@@ -635,23 +639,23 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Right: Toggles & Target Customization -->
-      <div class="flex flex-wrap items-center gap-2">
+      <!-- Bottom/Right: Toggles & Target Customization (Horizontal scroll on mobile) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <!-- "Now" Line Toggle -->
         <button
           @click="showNowLine = !showNowLine"
-          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
+          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0"
           :class="showNowLine 
             ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300 font-semibold' 
             : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
           title="开关图表上的【现在】垂直标线"
         >
           <Clock class="w-3.5 h-3.5 text-rose-500" />
-          <span>“现在”竖线</span>
+          <span>“现在”线</span>
         </button>
 
         <!-- Target Range Dropdown Button -->
-        <div class="relative">
+        <div class="relative shrink-0">
           <button
             @click="isTargetMenuOpen = !isTargetMenuOpen"
             class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
@@ -667,7 +671,7 @@ onUnmounted(() => {
           <!-- Target Range Menu Popover -->
           <div
             v-if="isTargetMenuOpen"
-            class="absolute right-0 top-full mt-2 w-64 p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-40 text-xs space-y-2.5"
+            class="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 w-72 sm:w-64 p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-40 text-xs space-y-2.5"
           >
             <div class="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
               <span>定制 E2 目标浓度区间</span>
@@ -684,7 +688,7 @@ onUnmounted(() => {
                 :class="targetRangeMode === '100-200' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
               >
                 <input type="radio" value="100-200" v-model="targetRangeMode" class="text-emerald-600" />
-                <span>100 ~ 200 pg/mL <span class="text-[10px] text-slate-400">(WPATH / 内分泌推荐)</span></span>
+                <span>100 ~ 200 pg/mL <span class="text-[10px] text-slate-400">(WPATH标准)</span></span>
               </label>
 
               <label
@@ -692,7 +696,7 @@ onUnmounted(() => {
                 :class="targetRangeMode === '50-150' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 font-semibold text-emerald-700 dark:text-emerald-300' : ''"
               >
                 <input type="radio" value="50-150" v-model="targetRangeMode" class="text-emerald-600" />
-                <span>50 ~ 150 pg/mL <span class="text-[10px] text-slate-400">(保守 / 维持区间)</span></span>
+                <span>50 ~ 150 pg/mL <span class="text-[10px] text-slate-400">(保守维持)</span></span>
               </label>
 
               <label
@@ -739,7 +743,7 @@ onUnmounted(() => {
         <!-- Route Breakdown -->
         <button
           @click="showBreakdown = !showBreakdown"
-          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
+          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0"
           :class="showBreakdown 
             ? 'border-pink-300 bg-pink-50 text-pink-700 dark:border-pink-800 dark:bg-pink-950/50 dark:text-pink-300 font-medium' 
             : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
@@ -750,7 +754,7 @@ onUnmounted(() => {
         <!-- CPA Curve -->
         <button
           @click="showCpa = !showCpa"
-          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all"
+          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0"
           :class="showCpa 
             ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 font-medium' 
             : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
@@ -761,7 +765,7 @@ onUnmounted(() => {
         <!-- Event Markers -->
         <button
           @click="showEventMarkers = !showEventMarkers"
-          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+          class="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
           title="用药标记点"
         >
           {{ showEventMarkers ? '隐藏标记' : '显示标记' }}
@@ -770,7 +774,7 @@ onUnmounted(() => {
         <!-- Export Image -->
         <button
           @click="exportImage"
-          class="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-all"
+          class="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-all shrink-0"
           title="导出高清图表PNG"
         >
           <Download class="w-3.5 h-3.5" /> 导出图片
@@ -779,85 +783,88 @@ onUnmounted(() => {
     </div>
 
     <!-- Active Window Stats Bar with "Now" Snapshot -->
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50/70 dark:bg-slate-800/40 p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
-      <!-- Now snapshot -->
-      <div class="border-r border-slate-200 dark:border-slate-700 pr-2">
-        <div class="text-rose-500 font-bold flex items-center gap-1">
-          <Clock class="w-3 h-3" /> “现在”此刻估算
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
+      <!-- Now snapshot: Full width on mobile -->
+      <div class="col-span-2 sm:col-span-1 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-700 pb-2 sm:pb-0 sm:pr-2 flex items-center justify-between sm:block">
+        <div>
+          <div class="text-rose-500 font-bold flex items-center gap-1">
+            <Clock class="w-3 h-3" /> “现在”此刻估算
+          </div>
+          <div class="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400 mt-0.5">
+            {{ currentNowConcentration.e2.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
+          </div>
         </div>
-        <div class="text-base font-black text-rose-600 dark:text-rose-400 mt-0.5">
-          {{ currentNowConcentration.e2.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
-        </div>
-        <div class="text-[10px] text-slate-400 mt-0.5">
-          CPA: {{ currentNowConcentration.cpa.toFixed(1) }} ng/mL
+        <div class="text-right sm:text-left text-[11px] text-slate-500 dark:text-slate-400 sm:mt-0.5">
+          <span class="font-medium">CPA:</span> {{ currentNowConcentration.cpa.toFixed(1) }} ng/mL
         </div>
       </div>
 
       <div>
         <div class="text-slate-400 dark:text-slate-500 font-medium">E2 平均浓度 (C_avg)</div>
-        <div class="text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5">
-          {{ windowStats.e2Avg.toFixed(1) }} <span class="text-xs font-normal text-slate-500">pg/mL</span>
+        <div class="text-sm sm:text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5">
+          {{ windowStats.e2Avg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
         </div>
       </div>
       <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">E2 峰谷极值 (Max / Min)</div>
-        <div class="text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
-          {{ windowStats.e2Max.toFixed(0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.e2Min.toFixed(0) }} <span class="text-xs font-normal text-slate-500">pg/mL</span>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">E2 峰谷 (Max / Min)</div>
+        <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
+          {{ windowStats.e2Max.toFixed(0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.e2Min.toFixed(0) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
         </div>
       </div>
       <div>
         <div class="text-slate-400 dark:text-slate-500 font-medium">CPA 平均浓度 (C_avg)</div>
-        <div class="text-base font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
-          {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-xs font-normal text-slate-500">ng/mL</span>
+        <div class="text-sm sm:text-base font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+          {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
         </div>
       </div>
       <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">CPA 峰谷极值 (Max / Min)</div>
-        <div class="text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
-          {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-xs font-normal text-slate-500">ng/mL</span>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">CPA 峰谷 (Max / Min)</div>
+        <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
+          {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
         </div>
       </div>
     </div>
 
     <!-- Chart Canvas Container & Empty State Guide -->
-    <div class="relative w-full h-[430px] sm:h-[480px]">
+    <div class="relative w-full h-[340px] sm:h-[480px]">
       <div ref="chartContainer" class="w-full h-full"></div>
 
       <!-- Empty State Guide Overlay -->
       <div
         v-if="events.length === 0"
-        class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-6 text-center z-10"
+        class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-4 sm:p-6 text-center z-10"
       >
-        <div class="w-14 h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-3 shadow-inner">
-          <Pill class="w-7 h-7" />
+        <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-2.5 shadow-inner">
+          <Pill class="w-6 h-6 sm:w-7 sm:h-7" />
         </div>
-        <h4 class="text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
+        <h4 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
           当前暂无用药记录
         </h4>
-        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-5 leading-relaxed">
+        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 leading-relaxed">
           您可以直接录入个人用药记录，或导入现有的 JSON 历史文件；也可以随时载入示例数据体验模拟效果。
         </p>
-        <div class="flex flex-wrap items-center justify-center gap-2.5">
+        <div class="flex flex-wrap items-center justify-center gap-2">
           <button
             @click="emit('openAdd')"
-            class="px-4 py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
+            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
           >
             <Plus class="w-3.5 h-3.5" /> 录入第一条用药
           </button>
           <button
             @click="emit('openImport')"
-            class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
+            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
           >
             <Upload class="w-3.5 h-3.5" /> 导入用药记录 (JSON)
           </button>
           <button
             @click="emit('loadExample')"
-            class="px-3 py-2 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
+            class="px-3 py-1.5 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
           >
-            <Sparkles class="w-3.5 h-3.5" /> 载入 example.json 示例数据演示
+            <Sparkles class="w-3.5 h-3.5" /> 载入示例演示
           </button>
         </div>
       </div>
     </div>
   </div>
+
 </template>
