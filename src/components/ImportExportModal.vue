@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { DoseEvent, FullHRTJson } from '../types';
 import { DEFAULT_HRT_DATA } from '../data/defaultData';
+import { t } from '../i18n';
 import {
   X,
   Upload,
@@ -22,6 +23,26 @@ const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'import', data: FullHRTJson): void;
 }>();
+
+// Lock body scroll when modal is open
+watch(
+  () => props.isOpen,
+  (open) => {
+    if (typeof document !== 'undefined') {
+      if (open) {
+        document.body.style.overflow = 'hidden';
+      } else {
+        document.body.style.overflow = '';
+      }
+    }
+  }
+);
+
+onUnmounted(() => {
+  if (typeof document !== 'undefined') {
+    document.body.style.overflow = '';
+  }
+});
 
 const activeTab = ref<'import' | 'export'>('import');
 const pastedJsonText = ref<string>('');
@@ -48,6 +69,7 @@ function handleFileInput(e: Event) {
   if (file) {
     readFile(file);
   }
+  target.value = '';
 }
 
 function readFile(file: File) {
@@ -59,7 +81,7 @@ function readFile(file: File) {
       pastedJsonText.value = content;
       processImport(content);
     } catch (err: any) {
-      importError.value = `解析失败: ${err.message || '无效的JSON'}`;
+      importError.value = t('解析失败: {msg}', { msg: err.message || t('无效的JSON') });
     }
   };
   reader.readAsText(file);
@@ -69,40 +91,51 @@ function processImport(rawText?: string) {
   importError.value = '';
   const text = rawText || pastedJsonText.value;
   if (!text.trim()) {
-    importError.value = '请选择文件或粘贴JSON文本';
+    importError.value = t('请选择文件或粘贴JSON文本');
     return;
   }
 
   try {
     const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object') {
-      throw new Error('导入内容必须为有效的JSON对象');
+      throw new Error(t('导入内容必须为有效的JSON对象'));
     }
 
-    if (!Array.isArray(parsed.events)) {
-      throw new Error('JSON必须包含"events"数组');
+    let sourceData = parsed;
+    if (!Array.isArray(parsed.events) && parsed.data && Array.isArray(parsed.data.events)) {
+      sourceData = { ...parsed, ...parsed.data };
+    }
+
+    if (!Array.isArray(sourceData.events)) {
+      throw new Error(t('JSON必须包含"events"数组'));
     }
 
     // Preserve all metadata while replacing/updating events
     const packageToSave: FullHRTJson = {
-      format: parsed.format || 'transmtf-hrt-tracker',
-      schemaVersion: parsed.schemaVersion || 1,
-      ...parsed, // Overwrites metadata with imported properties
-      events: parsed.events.map((e: any, idx: number) => ({
-        id: e.id || `dose_${idx}_${Date.now()}`,
-        route: e.route || 'oral',
-        ester: e.ester || 'E2',
-        timeH: Number(e.timeH || 0),
-        doseMG: Number(e.doseMG || 0),
-        weightKG: Number(e.weightKG || 60),
-        extras: e.extras || {},
-      })),
+      format: sourceData.format || 'transmtf-hrt-tracker',
+      schemaVersion: sourceData.schemaVersion || 1,
+      ...sourceData, // Overwrites metadata with imported properties
+      events: sourceData.events.map((e: any, idx: number) => {
+        const extras = { ...(e.extras || {}) };
+        if (extras.areaCM2 !== undefined && extras.areaCm2 === undefined) {
+          extras.areaCm2 = extras.areaCM2;
+        }
+        return {
+          id: e.id || `dose_${idx}_${Date.now()}`,
+          route: e.route || 'oral',
+          ester: e.ester || 'E2',
+          timeH: Number(e.timeH || 0),
+          doseMG: Number(e.doseMG || 0),
+          weightKG: Number(e.weightKG || 60),
+          extras,
+        };
+      }),
     };
 
     emit('import', packageToSave);
     emit('close');
   } catch (err: any) {
-    importError.value = `导入错误: ${err.message}`;
+    importError.value = t('导入错误: {msg}', { msg: err.message });
   }
 }
 
@@ -121,71 +154,88 @@ function downloadJsonFile() {
   URL.revokeObjectURL(url);
 }
 
-function copyToClipboard() {
-  navigator.clipboard.writeText(exportJsonString.value).then(() => {
+async function copyToClipboard() {
+  const text = exportJsonString.value;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      throw new Error('Clipboard API unavailable');
+    }
     copySuccess.value = true;
     setTimeout(() => {
       copySuccess.value = false;
     }, 2000);
-  });
+  } catch {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (ok) {
+        copySuccess.value = true;
+        setTimeout(() => {
+          copySuccess.value = false;
+        }, 2000);
+      }
+    } catch {
+      // Ignore if clipboard is blocked
+    }
+  }
 }
 </script>
 
 <template>
-  <div v-if="isOpen" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-    <div class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
-      <!-- Header with Tabs -->
-      <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-xl bg-pink-100 dark:bg-pink-900/50 flex items-center justify-center text-pink-600 dark:text-pink-300 shrink-0">
-            <FileJson class="w-4 h-4" />
+  <Teleport to="body">
+    <div
+      v-if="isOpen"
+      class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
+      @click.self="emit('close')"
+    >
+      <div class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-xl max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
+        <!-- Header with Tabs -->
+        <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-pink-100 dark:bg-pink-900/50 flex items-center justify-center text-pink-600 dark:text-pink-300 shrink-0">
+              <FileJson class="w-4 h-4" />
+            </div>
+            <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+              <button
+                @click="activeTab = 'import'"
+                class="px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-lg transition-all"
+                :class="activeTab === 'import' 
+                  ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+              >
+                {{ t('导入 (JSON)') }}
+              </button>
+              <button
+                @click="activeTab = 'export'"
+                class="px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-lg transition-all"
+                :class="activeTab === 'export' 
+                  ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+              >
+                {{ t('导出 (JSON)') }}
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <button
-              @click="activeTab = 'import'"
-              class="px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-lg transition-all"
-              :class="activeTab === 'import' 
-                ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
-            >
-              导入 (JSON)
-            </button>
-            <button
-              @click="activeTab = 'export'"
-              class="px-2.5 sm:px-3 py-1 text-xs font-semibold rounded-lg transition-all"
-              :class="activeTab === 'export' 
-                ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
-            >
-              导出 (JSON)
-            </button>
-          </div>
+          <button
+            @click="emit('close')"
+            class="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X class="w-5 h-5" />
+          </button>
         </div>
-        <button
-          @click="emit('close')"
-          class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
-        >
-          <X class="w-5 h-5" />
-        </button>
-      </div>
 
-      <!-- Tab Content: IMPORT -->
-      <div v-if="activeTab === 'import'" class="p-4 sm:p-6 overflow-y-auto space-y-4">
-        <!-- Drag & Drop Zone -->
-        <div
-          @dragover.prevent="isDragging = true"
-          @dragleave.prevent="isDragging = false"
-          @drop.prevent="handleFileDrop"
-          class="border-2 border-dashed rounded-2xl p-4 sm:p-6 text-center transition-all cursor-pointer flex flex-col items-center justify-center"
-          :class="isDragging 
-            ? 'border-pink-500 bg-pink-50/50 dark:bg-pink-950/20' 
-            : 'border-slate-200 dark:border-slate-700 hover:border-pink-400 dark:hover:border-pink-600'"
-        >
-          <Upload class="w-7 h-7 sm:w-8 sm:h-8 text-pink-500 mb-2" />
-          <p class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200">
-            拖拽 JSON 文件至此处
-          </p>
-          <p class="text-[11px] sm:text-xs text-slate-400 mt-1">或者点击下方选择本地文件</p>
+        <!-- Tab Content: IMPORT -->
+        <div v-if="activeTab === 'import'" class="p-4 sm:p-6 overflow-y-auto space-y-4 overscroll-contain">
+          <!-- File selection zone -->
           <input
             type="file"
             accept=".json,application/json"
@@ -195,99 +245,111 @@ function copyToClipboard() {
           />
           <label
             for="file-upload-input"
-            class="mt-3 px-4 py-1.5 text-xs font-medium rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+            @dragover.prevent="isDragging = true"
+            @dragleave.prevent="isDragging = false"
+            @drop.prevent="handleFileDrop"
+            class="border-2 border-dashed rounded-2xl p-4 sm:p-5 text-center transition-all cursor-pointer flex flex-col items-center justify-center block"
+            :class="isDragging 
+              ? 'border-pink-500 bg-pink-50/50 dark:bg-pink-950/20' 
+              : 'border-slate-200 dark:border-slate-700 hover:border-pink-400 dark:hover:border-pink-600 bg-slate-50/50 dark:bg-slate-800/30'"
           >
-            浏览文件
+            <Upload class="w-6 h-6 sm:w-8 sm:h-8 text-pink-500 mb-1.5" />
+            <p class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200">
+              {{ t('点击选择或拖拽本地 JSON 文件') }}
+            </p>
+            <span class="mt-2 px-3 py-1 text-xs font-medium rounded-lg bg-pink-50 text-pink-600 dark:bg-pink-950/50 dark:text-pink-300 border border-pink-200 dark:border-pink-800">
+              {{ t('浏览手机/电脑文件') }}
+            </span>
           </label>
+
+          <!-- Or Paste Raw JSON -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              {{ t('或直接粘贴 JSON 文本：') }}
+            </label>
+            <textarea
+              v-model="pastedJsonText"
+              rows="4"
+              placeholder="{\n  &quot;format&quot;: &quot;transmtf-hrt-tracker&quot;,\n  &quot;events&quot;: [...]\n}"
+              class="w-full p-2.5 font-mono text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            ></textarea>
+          </div>
+
+          <!-- Error Message -->
+          <div v-if="importError" class="flex items-center gap-2 p-3 text-xs text-red-600 bg-red-50 dark:bg-red-950/40 rounded-xl border border-red-200 dark:border-red-900">
+            <AlertCircle class="w-4 h-4 flex-shrink-0" />
+            <span>{{ importError }}</span>
+          </div>
+
+          <!-- Reset to default button -->
+          <div class="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              @click="loadDefaultExample"
+              class="flex items-center gap-1.5 text-xs font-medium text-pink-600 dark:text-pink-400 hover:underline"
+            >
+              <RotateCcw class="w-3.5 h-3.5" /> {{ t('载入系统内置示例数据') }}
+            </button>
+          </div>
         </div>
 
-        <!-- Or Paste Raw JSON -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-            或直接粘贴 JSON 字符串 (完整覆盖元数据)：
-          </label>
-          <textarea
-            v-model="pastedJsonText"
-            rows="4"
-            placeholder="{\n  &quot;format&quot;: &quot;transmtf-hrt-tracker&quot;,\n  &quot;schemaVersion&quot;: 1,\n  &quot;events&quot;: [...]\n}"
-            class="w-full p-3 font-mono text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
-          ></textarea>
+        <!-- Tab Content: EXPORT -->
+        <div v-if="activeTab === 'export'" class="p-4 sm:p-6 overflow-y-auto space-y-4 overscroll-contain">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                {{ t('导出的 JSON 数据 (包含 {n} 条用药事件、{m} 条验血记录):', { n: currentPackage.events.length, m: (currentPackage.labResults ?? []).length }) }}
+              </label>
+              <button
+                @click="copyToClipboard"
+                class="flex items-center gap-1 text-xs text-pink-600 dark:text-pink-400 hover:underline"
+              >
+                <CheckCircle v-if="copySuccess" class="w-3.5 h-3.5 text-emerald-500" />
+                <Copy v-else class="w-3.5 h-3.5" />
+                <span>{{ copySuccess ? t('已复制!') : t('复制内容') }}</span>
+              </button>
+            </div>
+            <textarea
+              readonly
+              :value="exportJsonString"
+              rows="7"
+              class="w-full p-2.5 font-mono text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none select-all"
+            ></textarea>
+          </div>
+
+          <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 sm:p-3 rounded-xl">
+            <CheckCircle class="w-4 h-4 text-emerald-500 flex-shrink-0" />
+            <span>{{ t('导出的文件与 Featherline 完全兼容，可用于跨设备同步。') }}</span>
+          </div>
         </div>
 
-        <!-- Error Message -->
-        <div v-if="importError" class="flex items-center gap-2 p-3 text-xs text-red-600 bg-red-50 dark:bg-red-950/40 rounded-xl border border-red-200 dark:border-red-900">
-          <AlertCircle class="w-4 h-4 flex-shrink-0" />
-          <span>{{ importError }}</span>
-        </div>
-
-        <!-- Reset to default button -->
-        <div class="flex items-center justify-between pt-1">
+        <!-- Footer -->
+        <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5 sm:gap-3 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
           <button
             type="button"
-            @click="loadDefaultExample"
-            class="flex items-center gap-1.5 text-xs font-medium text-pink-600 dark:text-pink-400 hover:underline"
+            @click="emit('close')"
+            class="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
-            <RotateCcw class="w-3.5 h-3.5" /> 载入系统内置 example.json 示例数据
+            {{ t('关闭') }}
+          </button>
+          <button
+            v-if="activeTab === 'import'"
+            type="button"
+            @click="processImport()"
+            class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
+          >
+            <Upload class="w-4 h-4" /> {{ t('确认导入') }}
+          </button>
+          <button
+            v-if="activeTab === 'export'"
+            type="button"
+            @click="downloadJsonFile"
+            class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
+          >
+            <Download class="w-4 h-4" /> {{ t('下载 .json') }}
           </button>
         </div>
       </div>
-
-      <!-- Tab Content: EXPORT -->
-      <div v-if="activeTab === 'export'" class="p-4 sm:p-6 overflow-y-auto space-y-4">
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              当前导出的 JSON 记录 (包含 {{ currentPackage.events.length }} 条事件与元数据):
-            </label>
-            <button
-              @click="copyToClipboard"
-              class="flex items-center gap-1 text-xs text-pink-600 dark:text-pink-400 hover:underline"
-            >
-              <CheckCircle v-if="copySuccess" class="w-3.5 h-3.5 text-emerald-500" />
-              <Copy v-else class="w-3.5 h-3.5" />
-              <span>{{ copySuccess ? '已复制到剪贴板!' : '复制内容' }}</span>
-            </button>
-          </div>
-          <textarea
-            readonly
-            :value="exportJsonString"
-            rows="8"
-            class="w-full p-3 font-mono text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none select-all"
-          ></textarea>
-        </div>
-
-        <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl">
-          <CheckCircle class="w-4 h-4 text-emerald-500 flex-shrink-0" />
-          <span>导出的文件与 Featherline / Transmtf 完全兼容，可直接用于跨设备同步或备份。</span>
-        </div>
-      </div>
-
-      <!-- Footer -->
-      <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50/50 dark:bg-slate-900/50">
-        <button
-          type="button"
-          @click="emit('close')"
-          class="px-4 py-2 text-sm font-medium rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-        >
-          关闭
-        </button>
-        <button
-          v-if="activeTab === 'import'"
-          type="button"
-          @click="processImport()"
-          class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
-        >
-          <Upload class="w-4 h-4" /> 确认导入并覆盖元数据
-        </button>
-        <button
-          v-if="activeTab === 'export'"
-          type="button"
-          @click="downloadJsonFile"
-          class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
-        >
-          <Download class="w-4 h-4" /> 下载 .json 文件
-        </button>
-      </div>
     </div>
-  </div>
+  </Teleport>
 </template>

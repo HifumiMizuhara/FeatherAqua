@@ -5,6 +5,8 @@ export interface DoseEventExtras {
   sublingualTheta?: number;
   sublingualTier?: number;
   areaCm2?: number;
+  gelSite?: number | string; // 0: arm/trunk, 1: thigh, 2: scrotal
+  site?: string;
   [key: string]: any;
 }
 
@@ -39,6 +41,7 @@ export interface SimPoint {
   e2Gel: number;
   e2Oral: number;
   e2Sublingual: number;
+  e2Dcdt: number;
 }
 
 export interface FullHRTJson {
@@ -52,3 +55,5 @@ export interface FullHRTJson {
 }
 
 export type TimeWindowOption = '1d' | '7d' | '15d' | '30d' | 'all' | 'custom';
+
+export type { LabResult, CalibrationMode } from '../pk/calibration';

@@ -12,6 +12,7 @@
  */
 
 import { DoseEvent, RouteBreakdown, SimPoint } from '../types';
+import { OUCalibration, type CalibrationMode, type LabResult } from './calibration';
 
 // ==============================================================================
 // Molecular Weights and Conversion Factors
@@ -338,17 +339,38 @@ export function calcPatchAmount(
   }
 }
 
+export function isScrotalEvent(event: DoseEvent): boolean {
+  const site = event.extras?.gelSite ?? event.extras?.site;
+  if (site == null) return false;
+  if (typeof site === 'number' && site === 2) return true;
+  const s = String(site).trim().toLowerCase();
+  return s === '2' || s === 'scrotal' || s === 'genital' || s === 'scrotum' || s === '阴囊';
+}
+
 export function calcGelAmount(event: DoseEvent, tau: number): number {
   if (tau < 0.0 || event.doseMG <= 0.0) return 0.0;
 
-  const ka = 0.04;
-  const fMax = 0.060;
   const ke = CorePK.kClearE2;
+  const isScrotal = isScrotalEvent(event);
 
-  const areaCm2 = Number(event.extras?.areaCm2 ?? 750.0);
+  let ka = 0.04;
+  let fMax = 0.060;
+  let refArea = 750.0;
+  let minClamp = 0.1;
+
+  if (isScrotal) {
+    ka = 0.08;
+    fMax = 0.24; // 4x baseline bioavailability
+    refArea = 50.0;
+    minClamp = 0.2;
+  }
+
+  const rawArea = event.extras?.areaCm2 ?? event.extras?.areaCM2 ?? refArea;
+  const areaCm2 = Number(rawArea);
   let f = fMax;
-  if (areaCm2 > 0 && Math.abs(areaCm2 - 750.0) > 1e-4) {
-    f = fMax * Math.max(0.1, 1.0 - 0.31 * Math.log(areaCm2 / 750.0));
+
+  if (areaCm2 > 0 && Math.abs(areaCm2 - refArea) > 1e-4) {
+    f = fMax * Math.max(minClamp, 1.0 - 0.31 * Math.log(areaCm2 / refArea));
   }
 
   const activeFactor = toActiveFactor(event.ester, 'ESTRADIOL');
@@ -418,27 +440,255 @@ export function calcEventAmount(
 
 const E2_ESTERS = new Set(['E2', 'EV', 'EB', 'EC', 'EN', 'EU']);
 
+interface CompiledE2Event {
+  timeH: number;
+  normRoute: 'sublingual' | 'oral' | 'patchApply' | 'gel' | 'injection';
+  scale: number;
+  // Sublingual precomputed params
+  slDoseFast: number;
+  slDoseSlow: number;
+  slFSlow: number;
+  // Oral / Gel / Patch / Injection shared E2 dose or rate
+  e2DoseMg: number;
+  // Gel precomputed params
+  gelF: number;
+  gelKa: number;
+  // Patch precomputed params
+  patchWearH: number;
+  patchReleaseUgDay: number;
+  // Injection precomputed params
+  depot: DepotParam | null;
+}
+
+interface CompiledCpaEvent {
+  timeH: number;
+  doseMG: number;
+}
+
+interface WeightPoint {
+  timeH: number;
+  weightKG: number;
+}
+
+function unwrapEvent(e: DoseEvent): DoseEvent {
+  const extras = e.extras ? { ...e.extras } : undefined;
+  return {
+    id: e.id,
+    route: e.route,
+    ester: e.ester,
+    timeH: Number(e.timeH),
+    doseMG: Number(e.doseMG),
+    weightKG: Number(e.weightKG),
+    extras,
+  };
+}
+
+function evalCompiledE2Event(ev: CompiledE2Event, tH: number): number {
+  const tau = tH - ev.timeH;
+  if (tau <= 0.0) return 0.0;
+
+  let amt = 0.0;
+  const r = ev.normRoute;
+
+  if (r === 'sublingual') {
+    if (tau > 1000.0) return 0.0;
+    const amtFast = tau < 50.0 ? bateman(ev.slDoseFast, 1.0, 1.8, 1.2, tau) : 0.0;
+    const amtSlow = bateman(ev.slDoseSlow, ev.slFSlow, 0.045, CorePK.kClearE2, tau);
+    amt = amtFast + amtSlow;
+  } else if (r === 'oral') {
+    if (tau > 1000.0) return 0.0;
+    amt = bateman(ev.e2DoseMg, 0.030, 0.045, CorePK.kClearE2, tau);
+  } else if (r === 'patchApply') {
+    const wearH = ev.patchWearH;
+    const kClear = CorePK.kClearE2;
+    if (ev.patchReleaseUgDay > 0.0) {
+      const rateMgH = ev.patchReleaseUgDay / 24000.0;
+      if (tau <= wearH) {
+        amt = (rateMgH / kClear) * (1.0 - Math.exp(-kClear * tau));
+      } else {
+        const postRemoveTau = tau - wearH;
+        if (postRemoveTau > 200.0) return 0.0;
+        const amtAtRemoval = (rateMgH / kClear) * (1.0 - Math.exp(-kClear * wearH));
+        amt = amtAtRemoval * Math.exp(-kClear * postRemoveTau);
+      }
+    } else {
+      if (ev.e2DoseMg <= 0.0) return 0.0;
+      const kaFallback = 0.0035;
+      if (tau <= wearH) {
+        amt = bateman(ev.e2DoseMg, 1.0, kaFallback, kClear, tau);
+      } else {
+        const postRemoveTau = tau - wearH;
+        if (postRemoveTau > 200.0) return 0.0;
+        const amtAtRemoval = bateman(ev.e2DoseMg, 1.0, kaFallback, kClear, wearH);
+        amt = amtAtRemoval * Math.exp(-kClear * postRemoveTau);
+      }
+    }
+  } else if (r === 'gel') {
+    if (tau > 1200.0) return 0.0;
+    amt = bateman(ev.e2DoseMg, ev.gelF, ev.gelKa, CorePK.kClearE2, tau);
+  } else if (r === 'injection') {
+    const depot = ev.depot;
+    if (!depot || ev.e2DoseMg <= 0.0) return 0.0;
+    const fracFast = depot.frac_fast;
+    const amtFast = analytic3c(tau, ev.e2DoseMg * fracFast, depot.f, depot.k1_fast, depot.k2, depot.k3);
+    const amtSlow = analytic3c(tau, ev.e2DoseMg * (1.0 - fracFast), depot.f, depot.k1_slow, depot.k2, depot.k3);
+    amt = amtFast + amtSlow;
+  }
+
+  return amt * ev.scale;
+}
+
 export class PkSimulator {
   events: DoseEvent[];
   default1mg15min: boolean;
   routeScales: Record<string, number>;
+  private compiledE2: CompiledE2Event[];
+  private compiledCpa: CompiledCpaEvent[];
+  private weightPoints: WeightPoint[];
+  private calibration: OUCalibration | null = null;
 
   constructor(
     events: DoseEvent[],
     default1mg15min = true,
     routeScales?: Record<string, number>
   ) {
-    this.events = [...events].sort((a, b) => a.timeH - b.timeH);
+    // Unwrap any Vue reactive Proxy objects into plain JS objects
+    this.events = events.map(unwrapEvent).sort((a, b) => a.timeH - b.timeH);
     this.default1mg15min = default1mg15min;
-    this.routeScales = routeScales || {};
+    this.routeScales = routeScales ? { ...routeScales } : {};
+
+    this.compiledE2 = [];
+    this.compiledCpa = [];
+    this.weightPoints = [];
+
+    for (const e of this.events) {
+      this.weightPoints.push({
+        timeH: e.timeH,
+        weightKG: e.weightKG || 60.0,
+      });
+
+      const esterUpper = (e.ester || '').toUpperCase();
+      if (esterUpper === 'CPA') {
+        if (e.doseMG > 0.0) {
+          this.compiledCpa.push({
+            timeH: e.timeH,
+            doseMG: e.doseMG,
+          });
+        }
+      }
+
+      const normR = normalizeRoute(e.route);
+      if (
+        E2_ESTERS.has(esterUpper) &&
+        (normR === 'sublingual' ||
+          normR === 'oral' ||
+          normR === 'patchApply' ||
+          normR === 'gel' ||
+          normR === 'injection')
+      ) {
+        const activeFactor = toActiveFactor(esterUpper, 'ESTRADIOL');
+        const e2DoseMg = e.doseMG * activeFactor;
+        const extras = e.extras || {};
+        const scale = this.routeScales[normR] ?? 1.0;
+
+        let slDoseFast = 0.0;
+        let slDoseSlow = 0.0;
+        let slFSlow = 0.0;
+        if (normR === 'sublingual' && e.doseMG > 0.0) {
+          let theta: number;
+          if (extras.sublingualTheta !== undefined && extras.sublingualTheta !== null) {
+            const rawTheta = Number(extras.sublingualTheta);
+            theta = rawTheta > 0.08 ? rawTheta * 0.35 : rawTheta;
+          } else if (extras.sublingualTier !== undefined && extras.sublingualTier !== null) {
+            theta = SublingualTiers.fromTierIndex(Number(extras.sublingualTier));
+          } else if (this.default1mg15min && Math.abs(e.doseMG - 1.0) < 1e-4) {
+            theta = SublingualTiers.STRICT;
+          } else {
+            theta = SublingualTiers.STANDARD;
+          }
+          theta = Math.max(0.0, Math.min(1.0, theta));
+          const recycled = theta < 1.0 ? 0.004 / (1.0 - theta) : 0.0;
+          slFSlow = 0.030 + recycled;
+          slDoseFast = e2DoseMg * theta;
+          slDoseSlow = e2DoseMg * (1.0 - theta);
+        }
+
+        let gelF = 0.060;
+        let gelKa = 0.04;
+        if (normR === 'gel' && e.doseMG > 0.0) {
+          const isScrotal = isScrotalEvent(e);
+          let fMax = 0.060;
+          let refArea = 750.0;
+          let minClamp = 0.1;
+          if (isScrotal) {
+            gelKa = 0.08;
+            fMax = 0.24;
+            refArea = 50.0;
+            minClamp = 0.2;
+          }
+          const rawArea = extras.areaCm2 ?? extras.areaCM2 ?? refArea;
+          const areaCm2 = Number(rawArea);
+          gelF = fMax;
+          if (areaCm2 > 0 && Math.abs(areaCm2 - refArea) > 1e-4) {
+            gelF = fMax * Math.max(minClamp, 1.0 - 0.31 * Math.log(areaCm2 / refArea));
+          }
+        }
+
+        let patchWearH = Infinity;
+        let patchReleaseUgDay = 0.0;
+        if (normR === 'patchApply') {
+          const removeEvent = findPatchRemoval(e, this.events);
+          patchWearH = removeEvent ? removeEvent.timeH - e.timeH : Infinity;
+          patchReleaseUgDay = Number(extras.releaseRateUGPerDay ?? 0.0);
+        }
+
+        const depot = normR === 'injection' ? (DEPOT_PARAMS_E2[esterUpper] ?? null) : null;
+
+        this.compiledE2.push({
+          timeH: e.timeH,
+          normRoute: normR,
+          scale,
+          slDoseFast,
+          slDoseSlow,
+          slFSlow,
+          e2DoseMg: normR === 'patchApply' ? e.doseMG : e2DoseMg,
+          gelF,
+          gelKa,
+          patchWearH,
+          patchReleaseUgDay,
+          depot,
+        });
+      }
+    }
+  }
+
+  /** 採血結果で E2 曲線を校正する(labs が空なら校正解除) */
+  setCalibration(labs: LabResult[], mode: CalibrationMode): this {
+    this.calibration =
+      labs.length > 0
+        ? new OUCalibration(labs, (t) => this.rawConcentrationAt(t), mode)
+        : null;
+    return this;
+  }
+
+  getCalibration(): OUCalibration | null {
+    return this.calibration;
+  }
+
+  /** 時刻 tH における校正係数 (校正なしなら 1) */
+  calibrationFactorAt(tH: number): number {
+    return this.calibration ? this.calibration.factorAt(tH) : 1.0;
   }
 
   getWeight(tH: number): number {
-    if (this.events.length === 0) return 60.0;
-    let weight = this.events[0].weightKG || 60.0;
-    for (const e of this.events) {
-      if (e.timeH <= tH) {
-        weight = e.weightKG || weight;
+    const pts = this.weightPoints;
+    const len = pts.length;
+    if (len === 0) return 60.0;
+    let weight = pts[0].weightKG || 60.0;
+    for (let i = 0; i < len; i++) {
+      const p = pts[i];
+      if (p.timeH <= tH) {
+        weight = p.weightKG || weight;
       } else {
         break;
       }
@@ -447,18 +697,19 @@ export class PkSimulator {
   }
 
   concentrationAt(tH: number): number {
+    const raw = this.rawConcentrationAt(tH);
+    return this.calibration ? raw * this.calibration.factorAt(tH) : raw;
+  }
+
+  /** 校正前のモデル予測 (pg/mL) */
+  rawConcentrationAt(tH: number): number {
     let totalAmtMg = 0.0;
-    for (const e of this.events) {
-      const normR = normalizeRoute(e.route);
-      if (E2_ESTERS.has(e.ester.toUpperCase()) && normR !== 'patchRemove') {
-        totalAmtMg += calcEventAmount(
-          e,
-          this.events,
-          tH,
-          this.default1mg15min,
-          this.routeScales
-        );
-      }
+    const evs = this.compiledE2;
+    const len = evs.length;
+    for (let i = 0; i < len; i++) {
+      const ev = evs[i];
+      if (ev.timeH > tH) break;
+      totalAmtMg += evalCompiledE2Event(ev, tH);
     }
     const weight = this.getWeight(tH);
     const vdMl = CorePK.vdPerKgE2 * weight * 1000.0;
@@ -467,88 +718,94 @@ export class PkSimulator {
 
   cpaConcentrationAt(tH: number): number {
     let totalAmtMg = 0.0;
-    for (const e of this.events) {
-      if (e.ester.toUpperCase() === 'CPA') {
-        const tau = tH - e.timeH;
-        totalAmtMg += calcCpaAmount(e, tau);
-      }
+    const evs = this.compiledCpa;
+    const len = evs.length;
+    for (let i = 0; i < len; i++) {
+      const ev = evs[i];
+      const tau = tH - ev.timeH;
+      if (tau < 0.0) break;
+      if (tau > 2500.0) continue;
+      totalAmtMg += bateman(ev.doseMG, CorePK.fOralCpa, CorePK.kaCpa, CorePK.kClearCpa, tau);
     }
     const weight = this.getWeight(tH);
     const vdMl = CorePK.vdPerKgCpa * weight * 1000.0;
     return (totalAmtMg * 1e6) / vdMl;
   }
 
-  breakdownAt(tH: number): RouteBreakdown {
-    const routeAmts: Record<string, number> = {
-      injection: 0.0,
-      patch: 0.0,
-      gel: 0.0,
-      oral: 0.0,
-      sublingual: 0.0,
-    };
+  /**
+   * Calculates the instantaneous rate of change dC/dt of Estradiol concentration (pg/(mL·h)) at time tH.
+   * Positive (> 0): absorption phase / concentration rising.
+   * Negative (< 0): elimination phase / concentration falling.
+   * Zero (= 0): peak (Cmax), trough (Cmin), or steady plateau.
+   */
+  dCdtAt(tH: number, deltaH = 0.005): number {
+    const t1 = Math.max(0, tH - deltaH);
+    const t2 = tH + deltaH;
+    const dt = t2 - t1;
+    if (dt <= 0) return 0.0;
+    const c1 = this.concentrationAt(t1);
+    const c2 = this.concentrationAt(t2);
+    return (c2 - c1) / dt;
+  }
 
-    for (const e of this.events) {
-      const normR = normalizeRoute(e.route);
-      if (!E2_ESTERS.has(e.ester.toUpperCase()) || normR === 'patchRemove') {
-        continue;
-      }
-      const amt = calcEventAmount(
-        e,
-        this.events,
-        tH,
-        this.default1mg15min,
-        this.routeScales
-      );
-      if (normR === 'injection') {
-        routeAmts.injection += amt;
-      } else if (normR === 'patchApply') {
-        routeAmts.patch += amt;
-      } else if (normR === 'gel') {
-        routeAmts.gel += amt;
-      } else if (normR === 'oral') {
-        routeAmts.oral += amt;
-      } else if (normR === 'sublingual') {
-        routeAmts.sublingual += amt;
+  breakdownAt(tH: number): RouteBreakdown {
+    let injAmt = 0.0;
+    let patchAmt = 0.0;
+    let gelAmt = 0.0;
+    let oralAmt = 0.0;
+    let slAmt = 0.0;
+
+    const evs = this.compiledE2;
+    const len = evs.length;
+    for (let i = 0; i < len; i++) {
+      const ev = evs[i];
+      if (ev.timeH > tH) break;
+      const amt = evalCompiledE2Event(ev, tH);
+      const r = ev.normRoute;
+      if (r === 'injection') {
+        injAmt += amt;
+      } else if (r === 'patchApply') {
+        patchAmt += amt;
+      } else if (r === 'gel') {
+        gelAmt += amt;
+      } else if (r === 'oral') {
+        oralAmt += amt;
+      } else if (r === 'sublingual') {
+        slAmt += amt;
       }
     }
 
     const weight = this.getWeight(tH);
     const vdMl = CorePK.vdPerKgE2 * weight * 1000.0;
-    const scale = 1e9 / vdMl;
+    const scale = (1e9 / vdMl) * this.calibrationFactorAt(tH);
 
-    const totalC = (
-      routeAmts.injection +
-      routeAmts.patch +
-      routeAmts.gel +
-      routeAmts.oral +
-      routeAmts.sublingual
-    ) * scale;
+    const totalC = (injAmt + patchAmt + gelAmt + oralAmt + slAmt) * scale;
 
     return {
       total_pg_ml: totalC,
-      injection_pg_ml: routeAmts.injection * scale,
-      patch_pg_ml: routeAmts.patch * scale,
-      gel_pg_ml: routeAmts.gel * scale,
-      oral_pg_ml: routeAmts.oral * scale,
-      sublingual_pg_ml: routeAmts.sublingual * scale,
+      injection_pg_ml: injAmt * scale,
+      patch_pg_ml: patchAmt * scale,
+      gel_pg_ml: gelAmt * scale,
+      oral_pg_ml: oralAmt * scale,
+      sublingual_pg_ml: slAmt * scale,
       cpa_ng_ml: this.cpaConcentrationAt(tH),
     };
   }
 
   simulateGrid(startH: number, endH: number, stepH = 0.1): SimPoint[] {
     const steps = Math.max(1, Math.ceil((endH - startH) / stepH)) + 1;
-    const points: SimPoint[] = [];
+    const points: SimPoint[] = new Array(steps);
 
     for (let i = 0; i < steps; i++) {
       const tH = Math.min(endH, startH + i * stepH);
       const bd = this.breakdownAt(tH);
       const timestampMs = Math.round(tH * 3600 * 1000);
-      const date = new Date(timestampMs);
+      const dcdt = this.dCdtAt(tH);
       
-      points.push({
+      points[i] = {
         timeH: tH,
         timestampMs,
-        dateStr: date.toISOString(),
+        dateStr: '',
         e2Total: bd.total_pg_ml,
         cpa: bd.cpa_ng_ml,
         e2Injection: bd.injection_pg_ml,
@@ -556,7 +813,8 @@ export class PkSimulator {
         e2Gel: bd.gel_pg_ml,
         e2Oral: bd.oral_pg_ml,
         e2Sublingual: bd.sublingual_pg_ml,
-      });
+        e2Dcdt: dcdt,
+      };
     }
 
     return points;

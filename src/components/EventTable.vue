@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { DoseEvent } from '../types';
+import { normalizeRoute, findPatchRemoval, isScrotalEvent } from '../pk/pk_model';
 import { formatTimeH, ROUTE_LABELS, ESTER_LABELS } from '../utils/formatters';
+import { t } from '../i18n';
 import {
   ListFilter,
   Trash2,
@@ -34,16 +36,27 @@ const filteredEvents = computed(() => {
   let list = [...props.events];
 
   if (filterRoute.value !== 'all') {
-    list = list.filter(e => e.route === filterRoute.value);
+    list = list.filter(e => normalizeRoute(e.route) === filterRoute.value);
   }
 
   if (searchQuery.value.trim()) {
-    const q = searchQuery.value.toLowerCase();
-    list = list.filter(e => 
-      e.ester.toLowerCase().includes(q) ||
-      e.route.toLowerCase().includes(q) ||
-      e.id.toLowerCase().includes(q)
-    );
+    const q = searchQuery.value.trim().toLowerCase();
+    list = list.filter((e) => {
+      const normR = normalizeRoute(e.route);
+      const routeLabel = ROUTE_LABELS[normR]?.label?.toLowerCase() || '';
+      const esterInfo = ESTER_LABELS[e.ester];
+      const esterName = esterInfo?.name?.toLowerCase() || '';
+      const esterFull = esterInfo?.full?.toLowerCase() || '';
+      return (
+        e.ester.toLowerCase().includes(q) ||
+        e.route.toLowerCase().includes(q) ||
+        normR.toLowerCase().includes(q) ||
+        routeLabel.includes(q) ||
+        esterName.includes(q) ||
+        esterFull.includes(q) ||
+        e.id.toLowerCase().includes(q)
+      );
+    });
   }
 
   list.sort((a, b) => {
@@ -57,6 +70,16 @@ const totalPages = computed(() => {
   return Math.max(1, Math.ceil(filteredEvents.value.length / pageSize));
 });
 
+watch(searchQuery, () => {
+  currentPage.value = 1;
+});
+
+watch(totalPages, (tp) => {
+  if (currentPage.value > tp) {
+    currentPage.value = tp;
+  }
+});
+
 const paginatedEvents = computed(() => {
   const start = (currentPage.value - 1) * pageSize;
   return filteredEvents.value.slice(start, start + pageSize);
@@ -67,20 +90,29 @@ function toggleSort() {
 }
 
 function getDetailsText(ev: DoseEvent): string {
-  if (ev.route === 'patchApply') {
+  const normR = normalizeRoute(ev.route);
+  if (normR === 'patchApply') {
     const rate = ev.extras?.releaseRateUGPerDay || 50;
-    return `释放率: ${rate} µg/d (佩戴中)`;
+    const removal = findPatchRemoval(ev, props.events);
+    if (removal) {
+      return t('释放率: {rate} µg/d (已于 {time} 撕除)', { rate, time: formatTimeH(removal.timeH, 'MM-dd HH:mm') });
+    }
+    return t('释放率: {rate} µg/d (佩戴中)', { rate });
   }
-  if (ev.route === 'patchRemove') {
-    return ev.extras?.patchRemovalFor ? `撕除贴片 (${ev.extras.patchRemovalFor.slice(0, 8)}...)` : '撕除贴片';
+  if (normR === 'patchRemove') {
+    return ev.extras?.patchRemovalFor ? t('撕除贴片 ({id}...)', { id: ev.extras.patchRemovalFor.slice(0, 8) }) : t('撕除贴片');
   }
-  if (ev.route === 'sublingual') {
-    const tierNames = ['快速含服 (~2m)', '随性含服 (~5m)', '标准含服 (~10m)', '严格含服 (~15m)'];
+  if (normR === 'sublingual') {
+    const tierNames = [t('快速含服 (~2m)'), t('随性含服 (~5m)'), t('标准含服 (~10m)'), t('严格含服 (~15m)')];
     const tier = ev.extras?.sublingualTier ?? 2;
-    return `${ev.doseMG} mg (${tierNames[tier] || '标准'})`;
+    return `${ev.doseMG} mg (${tierNames[tier] || t('标准')})`;
   }
-  if (ev.route === 'gel') {
-    return `${ev.doseMG} mg (${ev.extras?.areaCm2 || 750} cm²)`;
+  if (normR === 'gel') {
+    const site = ev.extras?.gelSite ?? ev.extras?.site;
+    const isScrotal = isScrotalEvent(ev);
+    const siteLabel = isScrotal ? t('阴囊') : (site === 1 ? t('大腿') : t('手臂/躯干'));
+    const area = ev.extras?.areaCm2 ?? ev.extras?.areaCM2 ?? (isScrotal ? 50 : 750);
+    return `${ev.doseMG} mg (${siteLabel}, ${area} cm²)`;
   }
   return `${ev.doseMG} mg`;
 }
@@ -95,51 +127,53 @@ function getDetailsText(ev: DoseEvent): string {
           <Pill class="w-4 h-4" />
         </div>
         <div>
-          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">用药历史明细</h3>
-          <p class="text-xs text-slate-400">共 {{ filteredEvents.length }} 条记录 (总计 {{ events.length }} 条)</p>
+          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">{{ t('用药历史明细') }}</h3>
+          <p class="text-xs text-slate-400">{{ t('共 {n} 条记录 (总计 {total} 条)', { n: filteredEvents.length, total: events.length }) }}</p>
         </div>
       </div>
 
-      <!-- Action Buttons -->
-      <div class="flex items-center gap-2">
-        <button
-          v-if="events.length === 0"
-          @click="emit('loadExample')"
-          class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all"
-        >
-          载入示例演示
-        </button>
-        <button
-          v-if="events.length > 0"
-          @click="emit('clear')"
-          class="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-          title="清空当前所有用药记录"
-        >
-          <Trash2 class="w-3.5 h-3.5" /> <span class="hidden sm:inline">清空记录</span>
-        </button>
-        <button
-          @click="emit('add')"
-          class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
-        >
-          <Plus class="w-3.5 h-3.5" /> 新增用药
-        </button>
-      </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            v-if="events.length === 0"
+            @click="emit('loadExample')"
+            class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all shrink-0"
+          >
+            {{ t('载入示例') }}
+          </button>
+          <button
+            v-if="events.length > 0"
+            @click="emit('clear')"
+            class="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
+            :title="t('清空当前所有用药记录')"
+          >
+            <Trash2 class="w-3.5 h-3.5" /> <span class="hidden sm:inline">{{ t('清空记录') }}</span>
+          </button>
+          <button
+            @click="emit('add')"
+            class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all shrink-0"
+          >
+            <Plus class="w-3.5 h-3.5" /> {{ t('新增用药') }}
+          </button>
+        </div>
     </div>
 
     <!-- Filter & Search Bar (Mobile horizontal scroll for routes) -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
-        <button
-          v-for="r in ['all', 'sublingual', 'oral', 'patchApply', 'patchRemove', 'gel', 'injection']"
-          :key="r"
-          @click="filterRoute = r; currentPage = 1"
-          class="px-2.5 py-1 text-xs rounded-lg transition-colors font-medium whitespace-nowrap shrink-0"
-          :class="filterRoute === r
-            ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white'
-            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'"
-        >
-          {{ r === 'all' ? '全部途径' : (ROUTE_LABELS[r]?.label || r) }}
-        </button>
+      <div class="relative min-w-0">
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 pr-6">
+          <button
+            v-for="r in ['all', 'sublingual', 'oral', 'patchApply', 'patchRemove', 'gel', 'injection']"
+            :key="r"
+            @click="filterRoute = r; currentPage = 1"
+            class="px-2.5 py-1 text-xs rounded-lg transition-colors font-medium whitespace-nowrap shrink-0"
+            :class="filterRoute === r
+              ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white font-semibold'
+              : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'"
+          >
+            {{ r === 'all' ? t('全部途径') : (ROUTE_LABELS[r]?.label || r) }}
+          </button>
+        </div>
+        <div class="pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-white dark:from-slate-900 to-transparent sm:hidden"></div>
       </div>
 
       <div class="flex items-center gap-2 justify-between sm:justify-end">
@@ -147,17 +181,17 @@ function getDetailsText(ev: DoseEvent): string {
           <Search class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
           <input
             v-model="searchQuery"
-            placeholder="搜索药物或ID..."
+            :placeholder="t('搜索药物或ID...')"
             class="w-full sm:w-44 pl-8 pr-3 py-1 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-pink-500"
           />
         </div>
         <button
           @click="toggleSort"
           class="flex items-center gap-1 px-2.5 py-1 text-xs rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
-          title="切换时间排序"
+          :title="t('切换时间排序')"
         >
           <ArrowUpDown class="w-3 h-3" />
-          <span>{{ sortOrder === 'desc' ? '降序' : '升序' }}</span>
+          <span>{{ sortOrder === 'desc' ? t('降序') : t('升序') }}</span>
         </button>
       </div>
     </div>
@@ -173,49 +207,49 @@ function getDetailsText(ev: DoseEvent): string {
           <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">
             {{ formatTimeH(ev.timeH, 'yyyy-MM-dd HH:mm') }}
           </span>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1.5">
             <button
               @click="emit('edit', ev)"
-              class="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700 transition-colors"
-              title="编辑"
+              class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700 active:scale-95 transition-all"
+              :title="t('编辑')"
             >
-              <Edit2 class="w-3.5 h-3.5" />
+              <Edit2 class="w-4 h-4" />
             </button>
             <button
               @click="emit('delete', ev.id)"
-              class="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-              title="删除"
+              class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all"
+              :title="t('删除')"
             >
-              <Trash2 class="w-3.5 h-3.5" />
+              <Trash2 class="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div class="flex items-center justify-between text-xs pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60">
-          <div class="flex items-center gap-1.5">
+        <div class="flex items-center justify-between text-xs pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
             <span
-              class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border"
-              :class="ROUTE_LABELS[ev.route]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'"
+              class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border shrink-0"
+              :class="ROUTE_LABELS[normalizeRoute(ev.route)]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'"
             >
-              {{ ROUTE_LABELS[ev.route]?.label || ev.route }}
+              {{ ROUTE_LABELS[normalizeRoute(ev.route)]?.label || ev.route }}
             </span>
-            <span class="font-bold" :class="ev.ester === 'CPA' ? 'text-indigo-600 dark:text-indigo-400' : 'text-pink-600 dark:text-pink-400'">
+            <span class="font-bold truncate" :class="ev.ester === 'CPA' ? 'text-indigo-600 dark:text-indigo-400' : 'text-pink-600 dark:text-pink-400'">
               {{ ev.ester }}
             </span>
           </div>
-          <span class="font-semibold text-slate-800 dark:text-slate-200">
+          <span class="font-semibold text-slate-800 dark:text-slate-200 truncate text-right">
             {{ getDetailsText(ev) }}
           </span>
         </div>
 
         <div class="flex items-center justify-between text-[11px] text-slate-400">
-          <span>{{ ESTER_LABELS[ev.ester]?.name || ev.ester }}</span>
-          <span>体重: {{ ev.weightKG || 60 }} kg</span>
+          <span class="truncate pr-2">{{ ESTER_LABELS[ev.ester]?.name || ev.ester }}</span>
+          <span class="shrink-0">{{ t('体重: {w} kg', { w: ev.weightKG || 60 }) }}</span>
         </div>
       </div>
 
       <div v-if="paginatedEvents.length === 0" class="py-8 text-center text-slate-400 text-xs">
-        没有找到匹配的用药记录
+        {{ t('没有找到匹配的用药记录') }}
       </div>
     </div>
 
@@ -224,12 +258,12 @@ function getDetailsText(ev: DoseEvent): string {
       <table class="w-full text-left text-xs border-collapse">
         <thead>
           <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-400 font-semibold">
-            <th class="py-2.5 px-3">用药时间</th>
-            <th class="py-2.5 px-3">给药途径</th>
-            <th class="py-2.5 px-3">化合物 / 药物</th>
-            <th class="py-2.5 px-3">剂量 / 详细参数</th>
-            <th class="py-2.5 px-3">记录体重</th>
-            <th class="py-2.5 px-3 text-right">操作</th>
+            <th class="py-2.5 px-3">{{ t('用药时间') }}</th>
+            <th class="py-2.5 px-3">{{ t('给药途径') }}</th>
+            <th class="py-2.5 px-3">{{ t('化合物 / 药物') }}</th>
+            <th class="py-2.5 px-3">{{ t('剂量 / 详细参数') }}</th>
+            <th class="py-2.5 px-3">{{ t('记录体重') }}</th>
+            <th class="py-2.5 px-3 text-right">{{ t('操作') }}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -247,9 +281,9 @@ function getDetailsText(ev: DoseEvent): string {
             <td class="py-2.5 px-3 whitespace-nowrap">
               <span
                 class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border"
-                :class="ROUTE_LABELS[ev.route]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'"
+                :class="ROUTE_LABELS[normalizeRoute(ev.route)]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'"
               >
-                {{ ROUTE_LABELS[ev.route]?.label || ev.route }}
+                {{ ROUTE_LABELS[normalizeRoute(ev.route)]?.label || ev.route }}
               </span>
             </td>
 
@@ -275,14 +309,14 @@ function getDetailsText(ev: DoseEvent): string {
                 <button
                   @click="emit('edit', ev)"
                   class="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                  title="编辑"
+                  :title="t('编辑')"
                 >
                   <Edit2 class="w-3.5 h-3.5" />
                 </button>
                 <button
                   @click="emit('delete', ev.id)"
                   class="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors"
-                  title="删除"
+                  :title="t('删除')"
                 >
                   <Trash2 class="w-3.5 h-3.5" />
                 </button>
@@ -292,7 +326,7 @@ function getDetailsText(ev: DoseEvent): string {
 
           <tr v-if="paginatedEvents.length === 0">
             <td colspan="6" class="py-8 text-center text-slate-400">
-              没有找到匹配的用药记录
+              {{ t('没有找到匹配的用药记录') }}
             </td>
           </tr>
         </tbody>
@@ -301,21 +335,21 @@ function getDetailsText(ev: DoseEvent): string {
 
     <!-- Pagination -->
     <div v-if="totalPages > 1" class="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3 text-xs text-slate-500">
-      <div>第 {{ currentPage }} / {{ totalPages }} 页</div>
+      <div>{{ t('第 {cur} / {total} 页', { cur: currentPage, total: totalPages }) }}</div>
       <div class="flex items-center gap-1">
         <button
           :disabled="currentPage <= 1"
           @click="currentPage--"
           class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-800"
         >
-          上一页
+          {{ t('上一页') }}
         </button>
         <button
           :disabled="currentPage >= totalPages"
           @click="currentPage++"
           class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-800"
         >
-          下一页
+          {{ t('下一页') }}
         </button>
       </div>
     </div>
