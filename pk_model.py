@@ -360,24 +360,53 @@ def calc_patch_amount(event: DoseEvent, all_events: List[DoseEvent], tau: float)
             return amt_at_removal * math.exp(-k_clear * (tau - wear_h))
 
 
+def is_scrotal_event(event: DoseEvent) -> bool:
+    """Checks whether a gel event is applied to scrotal / genital skin."""
+    site = event.extras.get("gelSite", event.extras.get("site"))
+    if site is None:
+        return False
+    if isinstance(site, (int, float)) and int(site) == 2:
+        return True
+    s = str(site).strip().lower()
+    return s in ("2", "scrotal", "genital", "scrotum", "阴囊")
+
+
 def calc_gel_amount(event: DoseEvent, tau: float) -> float:
     """
     Calculates systemic central amount (mg) for transdermal gel.
-    Lumped skin-depot rate ka = 0.04 h^-1, F_max = 0.060 (6.0%).
-    Area dependence (Järvinen 1997): F = F_max * (1 - 0.31 * ln(area / 750))
+    Supports:
+      1. Standard skin (arms, thighs, trunk):
+         - Lumped skin-depot rate ka = 0.04 h^-1, F_max = 0.060 (6.0%).
+         - Area dependence (Järvinen 1997): F = F_max * max(0.1, 1 - 0.31 * ln(area / 750))
+      2. Scrotal / genital skin (gelSite == 2 or 'scrotal'):
+         - Thin stratum corneum with high vascularity (Feldmann & Maibach, Wester et al.).
+         - 4.0x baseline bioavailability (F_max = 0.24, 24%).
+         - Faster absorption rate ka = 0.08 h^-1 (Tmax ~4-5h vs ~6.3h on arms).
+         - Reference area = 50.0 cm².
     """
     if tau < 0.0 or event.dose_mg <= 0.0:
         return 0.0
 
-    ka = 0.04
-    f_max = 0.060
     ke = CorePK.k_clear_e2
 
-    area_cm2 = float(event.extras.get("areaCm2", 750.0))
-    if area_cm2 > 0 and abs(area_cm2 - 750.0) > 1e-4:
-        f = f_max * max(0.1, 1.0 - 0.31 * math.log(area_cm2 / 750.0))
+    if is_scrotal_event(event):
+        ka = 0.08
+        f_max = 0.24  # 4x standard baseline of 0.060
+        ref_area = 50.0
+        area_cm2 = float(event.extras.get("areaCm2", event.extras.get("areaCM2", ref_area)))
+        if area_cm2 > 0 and abs(area_cm2 - ref_area) > 1e-4:
+            f = f_max * max(0.2, 1.0 - 0.31 * math.log(area_cm2 / ref_area))
+        else:
+            f = f_max
     else:
-        f = f_max
+        ka = 0.04
+        f_max = 0.060
+        ref_area = 750.0
+        area_cm2 = float(event.extras.get("areaCm2", event.extras.get("areaCM2", ref_area)))
+        if area_cm2 > 0 and abs(area_cm2 - ref_area) > 1e-4:
+            f = f_max * max(0.1, 1.0 - 0.31 * math.log(area_cm2 / ref_area))
+        else:
+            f = f_max
 
     active_factor = to_active_factor(event.ester, "ESTRADIOL")
     dose_e2_mg = event.dose_mg * active_factor
@@ -487,7 +516,8 @@ class PkSimulator:
         """Loads events from an export JSON (Transmtf / Featherline format)."""
         with open(json_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        raw_events = data.get("events", [])
+        data_obj = data.get("data", data) if isinstance(data.get("data"), dict) else data
+        raw_events = data_obj.get("events", [])
         events = [
             DoseEvent(
                 id=e["id"],
@@ -538,6 +568,22 @@ class PkSimulator:
         weight = self.get_weight(t_h)
         vd_ml = CorePK.vd_per_kg_cpa * weight * 1000.0
         return (total_amt_mg * 1e6) / vd_ml
+
+    def dcdt_at(self, t_h: float, delta_h: float = 0.005) -> float:
+        """
+        Calculates the instantaneous rate of change dC/dt (in pg/(mL·h)) at simulation time t_h.
+        Positive values indicate rising concentration (absorption phase).
+        Negative values indicate falling concentration (elimination phase).
+        Zero indicates a turning point (peak/trough) or plateau.
+        """
+        t1 = max(0.0, t_h - delta_h)
+        t2 = t_h + delta_h
+        dt = t2 - t1
+        if dt <= 0.0:
+            return 0.0
+        c1 = self.concentration_at(t1)
+        c2 = self.concentration_at(t2)
+        return (c2 - c1) / dt
 
     def breakdown_at(self, t_h: float) -> Dict[str, float]:
         """Returns detailed concentration contributions by route across ALL supported methods."""
