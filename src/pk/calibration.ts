@@ -2,6 +2,7 @@
  * 採血結果(実測E2濃度)によるPK曲線の校正。
  *
  * 参考: TransmtfTeam/Transmtf-HRT-Tracker の calibration.ts (OU-Kalman 方式)。
+ * 同プロジェクト (MIT, Copyright (c) 2025 Transmtf Team) を基にした翻案。詳細は LICENSE 参照。
  * 対数比 x(t) = ln(実測 / モデル予測) を Ornstein–Uhlenbeck 過程と見なし、
  * 各採血値を観測としてカルマンフィルタ(+RTSスムーザ)で推定する。
  * 校正係数は exp(x(t)) で、E2 曲線に乗算される。
