@@ -4,6 +4,7 @@ import events from './ja/events';
 import metrics from './ja/metrics';
 import misc from './ja/misc';
 import lab from './ja/lab';
+import nav from './ja/nav';
 
 /**
  * 軽量 i18n。キーは中国語(原文)そのもの。
@@ -16,7 +17,7 @@ export type LocalePref = 'auto' | Locale;
 
 const PREF_KEY = 'featheraqua_locale_pref';
 
-const JA: Record<string, string> = { ...chart, ...events, ...metrics, ...misc, ...lab };
+const JA: Record<string, string> = { ...chart, ...events, ...metrics, ...misc, ...lab, ...nav };
 
 function detectLocale(): Locale {
   const langs =

@@ -10,7 +10,9 @@ import PkChart from './components/PkChart.vue';
 import EventTable from './components/EventTable.vue';
 import EventModal from './components/EventModal.vue';
 import ImportExportModal from './components/ImportExportModal.vue';
-import { Info } from 'lucide-vue-next';
+import SettingsPanel from './components/SettingsPanel.vue';
+import { LineChart, Pill, FlaskConical, Settings2 } from 'lucide-vue-next';
+import type { TabDef } from './components/Header.vue';
 import { t, locale } from './i18n';
 
 const STORAGE_KEY = 'featheraqua_hrt_user_data_v2';
@@ -84,10 +86,53 @@ function handleUpdateCalibration(c: CalibrationSettings) {
   };
 }
 
+// ---- Tabs (URL ハッシュと同期: リロード / 戻る操作でもタブを保持) ----
+type TabId = 'home' | 'doses' | 'labs' | 'settings';
+const TAB_IDS: TabId[] = ['home', 'doses', 'labs', 'settings'];
+
+function tabFromHash(): TabId {
+  const h = window.location.hash.replace(/^#\/?/, '') as TabId;
+  return TAB_IDS.includes(h) ? h : 'home';
+}
+
+const activeTab = ref<TabId>(tabFromHash());
+
+function selectTab(id: string) {
+  if (!TAB_IDS.includes(id as TabId)) return;
+  if (activeTab.value !== id) {
+    activeTab.value = id as TabId;
+    const base = window.location.pathname + window.location.search;
+    history.pushState(null, '', id === 'home' ? base : `${base}#${id}`);
+  }
+  window.scrollTo({ top: 0 });
+}
+
+window.addEventListener('popstate', () => {
+  activeTab.value = tabFromHash();
+});
+
+const tabs = computed<TabDef[]>(() => [
+  { id: 'home', label: t('概览'), icon: LineChart },
+  { id: 'doses', label: t('用药记录'), icon: Pill, badge: hrtPackage.value.events.length || undefined },
+  { id: 'labs', label: t('验血校准'), icon: FlaskConical, badge: labs.value.length || undefined },
+  { id: 'settings', label: t('数据与设置'), icon: Settings2 },
+]);
+
 // Modals
 const isAddModalOpen = ref<boolean>(false);
 const editingEvent = ref<DoseEvent | null>(null);
 const isImportExportOpen = ref<boolean>(false);
+const importExportTab = ref<'import' | 'export'>('import');
+
+function openImportExport(tab: 'import' | 'export') {
+  importExportTab.value = tab;
+  isImportExportOpen.value = true;
+}
+
+function setDark(v: boolean) {
+  isDark.value = v;
+  applyTheme();
+}
 
 // Load from localStorage or empty
 onMounted(() => {
@@ -173,7 +218,8 @@ function handleDeleteEvent(id: string) {
 }
 
 function handleClearAll() {
-  if (!confirm(t('确定要清空当前的全部用药记录吗？此操作无法撤销。'))) return;
+  // 投薬記録・採血記録をすべて消去 (言語/テーマ設定は別キーなので保持される)
+  if (!confirm(t('确定要清空全部用药记录与验血记录吗？此操作无法撤销。'))) return;
   hrtPackage.value = JSON.parse(JSON.stringify(EMPTY_HRT_PACKAGE));
 }
 
@@ -182,41 +228,52 @@ function handleLoadExample() {
     if (!confirm(t('当前已有用药记录，载入示例数据将覆盖现有记录，确定继续吗？'))) return;
   }
   hrtPackage.value = JSON.parse(JSON.stringify(DEFAULT_HRT_DATA));
+  selectTab('home');
 }
 
 function handleImportPackage(pkg: FullHRTJson) {
   hrtPackage.value = pkg;
+  selectTab('home');
 }
 </script>
 
 <template>
   <div class="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 transition-colors">
-    <!-- Top Header Navigation -->
     <Header
       :dark-mode="isDark"
+      :tabs="tabs"
+      :active-tab="activeTab"
       @toggle-dark="toggleTheme"
       @open-add-modal="handleOpenAdd"
-      @open-import-export="isImportExportOpen = true"
+      @select-tab="selectTab"
     />
 
-    <!-- Main Content -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-3.5 sm:py-6 space-y-3.5 sm:space-y-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-      <!-- Status Cards Summary -->
-      <MetricsCards :events="hrtPackage.events" :labs="labs" :calibration="calibration" />
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
+      <!-- ホーム: 現在値 + グラフ。グラフは v-show で保持し、タブ切替で再描画コストを払わない -->
+      <div v-show="activeTab === 'home'" class="space-y-4 sm:space-y-5">
+        <MetricsCards :events="hrtPackage.events" :labs="labs" :calibration="calibration" />
+        <PkChart
+          :events="hrtPackage.events"
+          :labs="labs"
+          :calibration="calibration"
+          :dark-mode="isDark"
+          @open-add="handleOpenAdd"
+          @open-import="openImportExport('import')"
+          @load-example="handleLoadExample"
+        />
+      </div>
 
-      <!-- Interactive PK Chart (1d, 7d, 15d, 30d, all) -->
-      <PkChart
+      <EventTable
+        v-if="activeTab === 'doses'"
         :events="hrtPackage.events"
-        :labs="labs"
-        :calibration="calibration"
-        :dark-mode="isDark"
-        @open-add="handleOpenAdd"
-        @open-import="isImportExportOpen = true"
+        @add="handleOpenAdd"
+        @edit="handleEditEvent"
+        @delete="handleDeleteEvent"
         @load-example="handleLoadExample"
       />
 
-      <!-- 採血記録と校正 -->
       <LabPanel
+        v-if="activeTab === 'labs'"
         :events="hrtPackage.events"
         :labs="labs"
         :calibration="calibration"
@@ -225,30 +282,19 @@ function handleImportPackage(pkg: FullHRTJson) {
         @update:calibration="handleUpdateCalibration"
       />
 
-      <!-- Events List Table -->
-      <EventTable
-        :events="hrtPackage.events"
-        @add="handleOpenAdd"
-        @edit="handleEditEvent"
-        @delete="handleDeleteEvent"
-        @clear="handleClearAll"
+      <SettingsPanel
+        v-if="activeTab === 'settings'"
+        :dark-mode="isDark"
+        :event-count="hrtPackage.events.length"
+        :lab-count="labs.length"
+        @set-dark="setDark"
+        @open-import="openImportExport('import')"
+        @open-export="openImportExport('export')"
         @load-example="handleLoadExample"
+        @clear-all="handleClearAll"
       />
-
-      <!-- Clinical & Literature Footnote -->
-      <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-2">
-        <div class="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-          <Info class="w-4 h-4 text-pink-500" />
-          <span>{{ t('科学来源与药代动力学计算模型校准说明') }}</span>
-        </div>
-        <p class="leading-relaxed">
-          {{ t('本模型基于现代高精度液相色谱-串联质谱 (LC-MS/MS) 临床文献校准。舌下含服采用双路径 Bateman 房室模型（Doll et al. 2022, Cirrincione et al. 2021）；口服途径拟合肝脏首过代谢及硫酸雌酮迟滞储库（Kuhnz et al. 1993）；透皮贴剂支持零级恒定释放模型（Hisamitsu Estrana 标定）；肌注/皮下注射基于两相迟滞水解动力学（Oriowo 1980, Schiavon 1988）；醋酸环丙孕酮 (CPA) 采用 38 小时终末消除半衰期模型。') }}
-          {{ t('验血校准采用 Ornstein–Uhlenbeck 卡尔曼滤波（参考 Transmtf-HRT-Tracker）。') }}
-        </p>
-      </div>
     </main>
 
-    <!-- Modals -->
     <EventModal
       :is-open="isAddModalOpen"
       :edit-event="editingEvent"
@@ -259,6 +305,7 @@ function handleImportPackage(pkg: FullHRTJson) {
 
     <ImportExportModal
       :is-open="isImportExportOpen"
+      :initial-tab="importExportTab"
       :current-package="hrtPackage"
       @close="isImportExportOpen = false"
       @import="handleImportPackage"

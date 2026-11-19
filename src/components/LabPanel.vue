@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { FlaskConical, Plus, Trash2, ChevronDown } from 'lucide-vue-next';
+import { FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
 import { t } from '../i18n';
 import { createSimulator, type CalibrationSettings } from '../pk/factory';
 import { convertToPgMl } from '../pk/calibration';
@@ -23,7 +23,6 @@ const emit = defineEmits<{
   (e: 'update:calibration', v: CalibrationSettings): void;
 }>();
 
-const open = ref(false);
 const dateStr = ref(formatDateTimeLocalInput(new Date()));
 const valueStr = ref('');
 const unit = ref<'pg/ml' | 'pmol/l'>('pg/ml');
@@ -90,17 +89,14 @@ function setMode(m: 'causal' | 'retrospective') {
 
 <template>
   <section class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm">
-    <button
-      class="w-full flex items-center justify-between gap-2 p-3.5 sm:p-5 text-left"
-      @click="open = !open"
-    >
+    <div class="flex items-center gap-2 p-3.5 sm:p-5">
       <span class="flex items-center gap-2 min-w-0">
         <span class="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
           <FlaskConical class="w-4 h-4" />
         </span>
         <span class="min-w-0">
           <span class="block text-sm font-bold text-slate-900 dark:text-slate-100">{{ t('验血记录与校准') }}</span>
-          <span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+          <span class="block text-[11px] text-slate-500 dark:text-slate-400">
             {{ labs.length === 0
               ? t('录入实测 E2 浓度，用个人数据校准模拟曲线')
               : calibration.enabled
@@ -109,10 +105,9 @@ function setMode(m: 'causal' | 'retrospective') {
           </span>
         </span>
       </span>
-      <ChevronDown class="w-4 h-4 text-slate-400 shrink-0 transition-transform" :class="open ? 'rotate-180' : ''" />
-    </button>
+    </div>
 
-    <div v-if="open" class="px-3.5 sm:px-5 pb-4 sm:pb-5 space-y-4 border-t border-slate-100 dark:border-slate-800 pt-4">
+    <div class="px-3.5 sm:px-5 pb-4 sm:pb-5 space-y-4 border-t border-slate-100 dark:border-slate-800 pt-4">
       <!-- 入力フォーム -->
       <form class="grid grid-cols-1 sm:grid-cols-[1fr_8rem_7rem_auto] gap-2 items-end" @submit.prevent="submit">
         <label class="text-[11px] font-semibold text-slate-500 block">

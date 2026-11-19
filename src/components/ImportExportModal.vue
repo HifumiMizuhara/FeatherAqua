@@ -17,6 +17,7 @@ import {
 const props = defineProps<{
   isOpen: boolean;
   currentPackage: FullHRTJson;
+  initialTab?: 'import' | 'export';
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +29,7 @@ const emit = defineEmits<{
 watch(
   () => props.isOpen,
   (open) => {
+    if (open) activeTab.value = props.initialTab ?? 'import';
     if (typeof document !== 'undefined') {
       if (open) {
         document.body.style.overflow = 'hidden';

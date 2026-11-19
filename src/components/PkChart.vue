@@ -14,7 +14,6 @@ import {
   Download,
   Crosshair,
   SlidersHorizontal,
-  ChevronDown,
   Clock,
   Plus,
   Upload,
@@ -22,7 +21,6 @@ import {
   X,
   Check,
   TrendingDown,
-  TrendingUp,
   AlertCircle
 } from 'lucide-vue-next';
 
@@ -41,6 +39,7 @@ const emit = defineEmits<{
 
 const chartContainer = ref<HTMLDivElement | null>(null);
 let chartInstance: echarts.ECharts | null = null;
+let resizeObserver: ResizeObserver | null = null;
 
 // Controls
 const timeWindow = ref<TimeWindowOption>('7d');
@@ -56,7 +55,18 @@ const showTargetRange = ref<boolean>(true);
 const targetRangeMode = ref<'100-200' | '50-150' | '200-300' | 'custom'>('100-200');
 const customMin = ref<number>(80);
 const customMax = ref<number>(220);
-const isTargetModalOpen = ref<boolean>(false);
+const isSettingsOpen = ref<boolean>(false);
+
+// グラフ設定シート用の定義
+const FUTURE_OPTIONS = [24, 48, 72, 168, 336] as const;
+const futureLabel = (h: number) => t(`+${h / 24}天`);
+const DISPLAY_TOGGLES = [
+  { key: 'now', r: showNowLine, label: '“现在”线' },
+  { key: 'cpa', r: showCpa, label: 'CPA曲线' },
+  { key: 'breakdown', r: showBreakdown, label: '途径分拆' },
+  { key: 'dcdt', r: showDcdt, label: 'dC/dt 曲线' },
+  { key: 'markers', r: showEventMarkers, label: '用药标记点' },
+];
 
 const activeTargetRange = computed(() => {
   if (targetRangeMode.value === '100-200') {
@@ -779,7 +789,8 @@ function updateChartOptions() {
         : (showCpa.value || showDcdt.value)
         ? (isMobile ? 28 : '5%')
         : (isMobile ? 8 : '4%'),
-      top: isMobile ? 48 : 48,
+      // 右軸が2本 (CPA + dC/dt) のときは軸名を2段に積むため上余白を広げる
+      top: showCpa.value && showDcdt.value ? 74 : 48,
       bottom: isMobile ? 32 : 60,
       containLabel: true,
     },
@@ -790,6 +801,7 @@ function updateChartOptions() {
       axisLabel: {
         color: isDark ? '#94a3b8' : '#64748b',
         fontSize: isMobile ? 10 : 11,
+        hideOverlap: true, // 狭い画面で日時ラベルが重ならないよう間引く
         formatter: (val: number) => {
           const d = new Date(val);
           const hh = d.getHours().toString().padStart(2, '0');
@@ -813,7 +825,7 @@ function updateChartOptions() {
         name: isMobile ? 'E2 (pg/mL)' : t('雌二醇 E2 (pg/mL)'),
         nameTextStyle: {
           color: '#ec4899',
-          padding: isMobile ? [0, 0, 4, 16] : [0, 0, 0, 10],
+          align: 'left',
           fontSize: isMobile ? 10 : 12,
           fontWeight: 'bold',
         },
@@ -832,7 +844,7 @@ function updateChartOptions() {
         name: isMobile ? 'CPA (ng/mL)' : t('抗雄 CPA (ng/mL)'),
         nameTextStyle: {
           color: '#6366f1',
-          padding: isMobile ? [0, 16, 4, 0] : [0, 10, 0, 0],
+          align: 'right',
           fontSize: isMobile ? 10 : 12,
           fontWeight: 'bold',
         },
@@ -847,18 +859,24 @@ function updateChartOptions() {
         name: isMobile ? 'dC/dt' : t('变化率 dC/dt (pg/mL·h)'),
         nameTextStyle: {
           color: '#06b6d4',
-          padding: isMobile ? [0, 16, 4, 0] : [0, 10, 0, 0],
+          align: 'right',
           fontSize: isMobile ? 10 : 12,
           fontWeight: 'bold',
         },
         position: 'right',
         offset: showCpa.value ? (isMobile ? 36 : 58) : 0,
+        nameGap: showCpa.value ? 36 : 15,
         show: showDcdt.value,
         axisLine: { show: true, lineStyle: { color: '#06b6d4' } },
         axisLabel: {
           color: isDark ? '#94a3b8' : '#64748b',
           fontSize: isMobile ? 9 : 11,
-          formatter: (v: number) => (v > 0 ? `+${v.toFixed(0)}` : v.toFixed(0)),
+          // 目盛り値は 0.2 / 5 / 50 のような「きりの良い値」なので、浮動小数点誤差だけ落として
+          // 必要な桁数をそのまま表示する (toFixed(0) だと小さい範囲で +1,+1,+0… と重複していた)
+          formatter: (v: number) => {
+            const s = String(Number(v.toFixed(6)));
+            return v > 0 ? `+${s}` : s;
+          },
         },
         splitLine: { show: false },
       },
@@ -936,7 +954,7 @@ watch(
 );
 
 watch(
-  () => isTargetModalOpen.value,
+  () => isSettingsOpen.value,
   (open) => {
     if (typeof document !== 'undefined') {
       if (open) {
@@ -952,6 +970,10 @@ onMounted(() => {
   nextTick(() => {
     initChart();
     window.addEventListener('resize', handleResize);
+    if (typeof ResizeObserver !== 'undefined' && chartContainer.value) {
+      resizeObserver = new ResizeObserver(() => handleResize());
+      resizeObserver.observe(chartContainer.value);
+    }
     // Refresh current time every minute
     timer = setInterval(() => {
       nowTimestamp.value = Date.now();
@@ -962,6 +984,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (timer) clearInterval(timer);
   window.removeEventListener('resize', handleResize);
+  resizeObserver?.disconnect();
   if (typeof document !== 'undefined') {
     document.body.style.overflow = '';
   }
@@ -971,141 +994,104 @@ onUnmounted(() => {
 
 <template>
   <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
-    <!-- Chart Header & Action Toolbar -->
-    <div class="flex flex-col gap-2.5 border-b border-slate-100 dark:border-slate-800/80 pb-3">
-      <!-- Row 1: Time Window & Future Projection Extenders -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
-        <!-- History / Window Scope -->
-        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-full">
-          <span class="text-xs font-semibold px-1.5 sm:px-2 text-slate-500 dark:text-slate-400 flex items-center gap-1 shrink-0">
+    <!-- Toolbar: 表示範囲 + グラフ設定 + 書き出し だけを常時表示 -->
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl flex-1 sm:flex-none min-w-0" role="radiogroup" :aria-label="t('视野')">
+          <span class="hidden sm:flex text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 items-center gap-1 shrink-0">
             <Calendar class="w-3.5 h-3.5" /> {{ t('视野') }}
           </span>
-          <div class="grid grid-cols-5 gap-1 flex-1">
-            <button
-              v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
-              :key="opt"
-              @click="timeWindow = opt"
-              class="py-1 text-xs font-medium rounded-lg transition-all text-center"
-              :class="timeWindow === opt 
-                ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold' 
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
-            >
-              {{ opt === 'all' ? t('全部') : opt.toUpperCase() }}
-            </button>
-          </div>
+          <button
+            v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
+            :key="opt"
+            role="radio"
+            :aria-checked="timeWindow === opt"
+            @click="timeWindow = opt"
+            class="flex-1 sm:flex-none sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all text-center whitespace-nowrap"
+            :class="timeWindow === opt
+              ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+          >
+            {{ opt === 'all' ? t('全部') : opt.toUpperCase() }}
+          </button>
         </div>
-
-        <!-- Future Extension Selector -->
-        <div class="flex items-center gap-1 bg-indigo-50/80 dark:bg-indigo-950/40 p-1 rounded-xl border border-indigo-100 dark:border-indigo-900/50 w-full">
-          <span class="text-xs font-semibold px-1.5 sm:px-2 text-indigo-600 dark:text-indigo-400 flex items-center gap-1 shrink-0">
-            <Clock class="w-3.5 h-3.5" /> {{ t('预测') }}
-          </span>
-          <div class="grid grid-cols-5 gap-1 flex-1">
-            <button
-              v-for="fh in [
-                { label: t('+1天'), val: 24, tip: t('预测未来1天') },
-                { label: t('+2天'), val: 48, tip: t('预测未来2天') },
-                { label: t('+3天'), val: 72, tip: t('预测未来3天') },
-                { label: t('+7天'), val: 168, tip: t('预测未来7天') },
-                { label: t('+14天'), val: 336, tip: t('预测未来14天') },
-              ]"
-              :key="fh.val"
-              @click="futureHours = fh.val"
-              :title="fh.tip"
-              class="py-1 text-xs font-medium rounded-lg transition-all text-center"
-              :class="futureHours === fh.val
-                ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 shadow-sm font-bold'
-                : 'text-indigo-600/80 dark:text-indigo-400/80 hover:text-indigo-900 dark:hover:text-white'"
-            >
-              {{ fh.label }}
-            </button>
-          </div>
-        </div>
+        <button
+          @click="isSettingsOpen = true"
+          class="sm:ml-auto flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+          :title="t('图表设置')"
+          :aria-label="t('图表设置')"
+        >
+          <SlidersHorizontal class="w-4 h-4" />
+          <span class="hidden sm:inline">{{ t('图表设置') }}</span>
+        </button>
+        <button
+          @click="exportImage"
+          class="flex items-center justify-center h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+          :title="t('导出高清图表PNG')"
+          :aria-label="t('导出高清图表PNG')"
+        >
+          <Download class="w-4 h-4" />
+        </button>
       </div>
 
-      <!-- Row 2: Toggles & Target Customization Trigger -->
-      <div class="relative">
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pr-6">
-          <!-- Target Range Modal Button -->
-          <button
-            @click="isTargetModalOpen = true"
-            class="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border transition-all shrink-0 shadow-sm"
-            :class="showTargetRange 
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 font-semibold' 
-              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
-          >
-            <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>{{ t('目标: {min}~{max}', { min: activeTargetRange.min, max: activeTargetRange.max }) }}</span>
-            <ChevronDown class="w-3 h-3 ml-0.5 opacity-70" />
-          </button>
+      <!-- 現在有効な設定の要約 (タップで設定シートを開く) -->
+      <button
+        @click="isSettingsOpen = true"
+        class="flex flex-wrap items-center gap-1.5 text-[11px] text-left"
+        :aria-label="t('图表设置')"
+      >
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+          <Clock class="w-3 h-3" /> {{ t('预测') }} {{ futureLabel(futureHours) }}
+        </span>
+        <span v-if="showTargetRange" class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+          {{ t('目标: {min}~{max}', { min: activeTargetRange.min, max: activeTargetRange.max }) }}
+        </span>
+        <span
+          v-for="tg in DISPLAY_TOGGLES.filter((x) => x.r.value)"
+          :key="tg.key"
+          class="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+        >{{ t(tg.label) }}</span>
+      </button>
+    </div>
 
-          <!-- "Now" Line Toggle -->
-          <button
-            @click="showNowLine = !showNowLine"
-            class="flex items-center gap-1 px-2 py-1 text-xs rounded-lg border transition-all shrink-0"
-            :class="showNowLine 
-              ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300 font-semibold' 
-              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
-            :title="t('开关图表上的【现在】垂直标线')"
-          >
-            <Clock class="w-3.5 h-3.5 text-rose-500" />
-            <span>{{ t('“现在”线') }}</span>
-          </button>
+    <!-- Chart Canvas Container & Empty State Guide -->
+    <div class="relative w-full h-[320px] sm:h-[460px]">
+      <div ref="chartContainer" class="w-full h-full"></div>
 
-          <!-- Route Breakdown -->
+      <!-- Empty State Guide Overlay -->
+      <div
+        v-if="events.length === 0"
+        class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-4 sm:p-6 text-center z-10"
+      >
+        <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-2.5 shadow-inner">
+          <Pill class="w-6 h-6 sm:w-7 sm:h-7" />
+        </div>
+        <h4 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
+          {{ t('当前暂无用药记录') }}
+        </h4>
+        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 leading-relaxed">
+          {{ t('您可以直接录入个人用药记录，或导入现有的 JSON 历史文件；也可以随时载入示例数据体验模拟效果。') }}
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-2">
           <button
-            @click="showBreakdown = !showBreakdown"
-            class="flex items-center gap-1 px-2 py-1 text-xs rounded-lg border transition-all shrink-0"
-            :class="showBreakdown 
-              ? 'border-pink-300 bg-pink-50 text-pink-700 dark:border-pink-800 dark:bg-pink-950/50 dark:text-pink-300 font-semibold' 
-              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
+            @click="emit('openAdd')"
+            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
           >
-            <Layers class="w-3.5 h-3.5" /> {{ t('途径分拆') }}
+            <Plus class="w-3.5 h-3.5" /> {{ t('录入第一条用药') }}
           </button>
-
-          <!-- CPA Curve -->
           <button
-            @click="showCpa = !showCpa"
-            class="flex items-center gap-1 px-2 py-1 text-xs rounded-lg border transition-all shrink-0"
-            :class="showCpa 
-              ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 font-semibold' 
-              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
+            @click="emit('openImport')"
+            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
           >
-            <Sparkles class="w-3.5 h-3.5" /> {{ t('CPA曲线') }}
+            <Upload class="w-3.5 h-3.5" /> {{ t('导入用药记录 (JSON)') }}
           </button>
-
-          <!-- dC/dt Rate Curve -->
           <button
-            @click="showDcdt = !showDcdt"
-            class="flex items-center gap-1 px-2 py-1 text-xs rounded-lg border transition-all shrink-0"
-            :class="showDcdt 
-              ? 'border-cyan-300 bg-cyan-50 text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300 font-semibold' 
-              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'"
-            :title="t('切换显示 E2 浓度变化率 (dC/dt) 曲线')"
+            @click="emit('loadExample')"
+            class="px-3 py-1.5 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
           >
-            <TrendingUp class="w-3.5 h-3.5" /> {{ t('dC/dt 曲线') }}
-          </button>
-
-          <!-- Event Markers -->
-          <button
-            @click="showEventMarkers = !showEventMarkers"
-            class="flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
-            :title="t('用药标记点')"
-          >
-            {{ showEventMarkers ? t('隐藏标记') : t('显示标记') }}
-          </button>
-
-          <!-- Export Image -->
-          <button
-            @click="exportImage"
-            class="flex items-center gap-1 px-2 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-all shrink-0"
-            :title="t('导出高清图表PNG')"
-          >
-            <Download class="w-3.5 h-3.5" /> {{ t('导出图表') }}
+            <Sparkles class="w-3.5 h-3.5" /> {{ t('载入示例演示') }}
           </button>
         </div>
-        <!-- Right gradient mask to hint horizontal scroll on mobile -->
-        <div class="pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-white dark:from-slate-900 to-transparent sm:hidden"></div>
       </div>
     </div>
 
@@ -1179,7 +1165,7 @@ onUnmounted(() => {
           {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
         </div>
       </div>
-      <div>
+      <div class="col-span-2 sm:col-span-1">
         <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('dC/dt 极值 (↑ / ↓)') }}</div>
         <div class="text-sm sm:text-base font-bold text-cyan-600 dark:text-cyan-400 mt-0.5 truncate">
           {{ windowStats.dcdtMax > 0 ? '+' : '' }}{{ windowStats.dcdtMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.dcdtMin.toFixed(1) }} <span class="text-[10px] font-normal text-slate-500">/h</span>
@@ -1187,54 +1173,14 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Chart Canvas Container & Empty State Guide -->
-    <div class="relative w-full h-[320px] sm:h-[460px]">
-      <div ref="chartContainer" class="w-full h-full"></div>
-
-      <!-- Empty State Guide Overlay -->
-      <div
-        v-if="events.length === 0"
-        class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-4 sm:p-6 text-center z-10"
-      >
-        <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-2.5 shadow-inner">
-          <Pill class="w-6 h-6 sm:w-7 sm:h-7" />
-        </div>
-        <h4 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
-          {{ t('当前暂无用药记录') }}
-        </h4>
-        <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 leading-relaxed">
-          {{ t('您可以直接录入个人用药记录，或导入现有的 JSON 历史文件；也可以随时载入示例数据体验模拟效果。') }}
-        </p>
-        <div class="flex flex-wrap items-center justify-center gap-2">
-          <button
-            @click="emit('openAdd')"
-            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
-          >
-            <Plus class="w-3.5 h-3.5" /> {{ t('录入第一条用药') }}
-          </button>
-          <button
-            @click="emit('openImport')"
-            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
-          >
-            <Upload class="w-3.5 h-3.5" /> {{ t('导入用药记录 (JSON)') }}
-          </button>
-          <button
-            @click="emit('loadExample')"
-            class="px-3 py-1.5 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
-          >
-            <Sparkles class="w-3.5 h-3.5" /> {{ t('载入示例演示') }}
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 
   <!-- Target Range Customization Modal / Bottom Sheet (Teleported to body to avoid overflow clipping on mobile) -->
   <Teleport to="body">
     <div
-      v-if="isTargetModalOpen"
+      v-if="isSettingsOpen"
       class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
-      @click.self="isTargetModalOpen = false"
+      @click.self="isSettingsOpen = false"
     >
       <div
         class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-md p-5 sm:p-6 space-y-4 max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
@@ -1246,12 +1192,11 @@ onUnmounted(() => {
               <SlidersHorizontal class="w-4 h-4" />
             </div>
             <div>
-              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">{{ t('设定 E2 目标浓度区间') }}</h3>
-              <p class="text-xs text-slate-500">{{ t('图表将呈现绿色高亮目标带及上下限标线') }}</p>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">{{ t('图表设置') }}</h3>
             </div>
           </div>
           <button
-            @click="isTargetModalOpen = false"
+            @click="isSettingsOpen = false"
             class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X class="w-5 h-5" />
@@ -1259,7 +1204,51 @@ onUnmounted(() => {
         </div>
 
         <!-- Modal Body (Scrollable) -->
-        <div class="space-y-3.5 overflow-y-auto pr-1 overscroll-contain">
+        <div class="space-y-5 overflow-y-auto pr-1 overscroll-contain">
+          <!-- 予測期間 -->
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <Clock class="w-3.5 h-3.5 text-indigo-500" /> {{ t('预测期间') }}
+            </div>
+            <div class="grid grid-cols-5 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl" role="radiogroup">
+              <button
+                v-for="h in FUTURE_OPTIONS"
+                :key="h"
+                role="radio"
+                :aria-checked="futureHours === h"
+                @click="futureHours = h"
+                class="py-1.5 text-xs font-medium rounded-lg transition-all"
+                :class="futureHours === h
+                  ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-sm font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+              >{{ futureLabel(h) }}</button>
+            </div>
+          </div>
+
+          <!-- 表示項目 -->
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <Layers class="w-3.5 h-3.5 text-pink-500" /> {{ t('显示项目') }}
+            </div>
+            <div class="rounded-xl border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+              <label
+                v-for="tg in DISPLAY_TOGGLES"
+                :key="tg.key"
+                class="flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer"
+              >
+                <span class="text-xs font-medium text-slate-700 dark:text-slate-200">{{ t(tg.label) }}</span>
+                <span class="relative inline-flex items-center">
+                  <input type="checkbox" :checked="tg.r.value" @change="tg.r.value = !tg.r.value" class="sr-only peer" />
+                  <span class="w-9 h-5 bg-slate-200 rounded-full dark:bg-slate-700 peer-checked:bg-pink-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-pink-400"></span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 目標範囲 -->
+          <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 -mb-3">
+            <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-500" /> {{ t('目标浓度区间') }}
+          </div>
           <!-- Toggle switch -->
           <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
             <div>
@@ -1375,10 +1364,10 @@ onUnmounted(() => {
         <!-- Confirm Button -->
         <div class="pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
           <button
-            @click="isTargetModalOpen = false"
-            class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs sm:text-sm rounded-xl shadow transition-all flex items-center justify-center gap-1.5"
+            @click="isSettingsOpen = false"
+            class="w-full py-2.5 bg-pink-600 hover:bg-pink-700 active:bg-pink-800 text-white font-semibold text-xs sm:text-sm rounded-xl shadow transition-all flex items-center justify-center gap-1.5"
           >
-            <Check class="w-4 h-4" /> {{ t('确定并应用区间') }}
+            <Check class="w-4 h-4" /> {{ t('完成') }}
           </button>
         </div>
       </div>
