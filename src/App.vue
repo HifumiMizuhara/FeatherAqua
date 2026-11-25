@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, onMounted } from 'vue';
 import { DoseEvent, FullHRTJson, LabResult } from './types';
-import { DEFAULT_CALIBRATION, type CalibrationSettings } from './pk/factory';
+import { readCalibrationSettings, writeCalibrationSettings, type CalibrationSettings } from './pk/factory';
 import LabPanel from './components/LabPanel.vue';
 import { DEFAULT_HRT_DATA } from './data/defaultData';
 import Header from './components/Header.vue';
@@ -57,13 +57,7 @@ const labs = computed<LabResult[]>(() =>
   ).map((l: any) => ({ id: String(l.id), timeH: Number(l.timeH), concValue: Number(l.concValue), unit: l.unit }))
 );
 
-const calibration = computed<CalibrationSettings>(() => {
-  const c = hrtPackage.value.settings?.calibration;
-  return {
-    enabled: c?.enabled ?? DEFAULT_CALIBRATION.enabled,
-    mode: c?.mode === 'retrospective' ? 'retrospective' : 'causal',
-  };
-});
+const calibration = computed<CalibrationSettings>(() => readCalibrationSettings(hrtPackage.value.settings));
 
 function handleAddLab(lab: LabResult) {
   hrtPackage.value = {
@@ -82,7 +76,7 @@ function handleDeleteLab(id: string) {
 function handleUpdateCalibration(c: CalibrationSettings) {
   hrtPackage.value = {
     ...hrtPackage.value,
-    settings: { ...(hrtPackage.value.settings ?? {}), calibration: c },
+    settings: writeCalibrationSettings(hrtPackage.value.settings, c),
   };
 }
 

@@ -14,7 +14,7 @@ The UI is available in **Japanese** and **Chinese**. The language is picked from
 
 The route-by-route PK models (sublingual, oral, patch, gel, injection, CPA) in `pk_model.py` / `src/pk/pk_model.ts` were not copied or ported from any existing tracker or simulator site. They are built from the published literature (for example Doll et al. 2022, Cirrincione et al. 2021, Kuhnz et al. 1993, Järvinen 1997, Oriowo 1980, Schiavon 1988) and parameterised by this project.
 
-The one exception is **lab-result calibration**. That algorithm (an Ornstein–Uhlenbeck Kalman filter with an optional RTS smoother) follows the approach used by [Transmtf-HRT-Tracker](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker). It is re-implemented here in `src/pk/calibration.ts` and integrated into this project's own simulator. Credit goes to that project for the method.
+The one exception is **lab-result calibration**. All three calibration models (EKF, OU-Kalman and Hybrid-MIPD) are ported from [Transmtf-HRT-Tracker](https://github.com/TransmtfTeam/Transmtf-HRT-Tracker) (`calibration.ts`, `personalModel.ts`, `mipd.ts`). They are re-implemented in `src/pk/calibration.ts`, `src/pk/ekf.ts` and `src/pk/mipd.ts` on top of this project's own simulator. Credit goes to that project for the methods. The CPA-specific parts of the upstream personal model (E2-inferred adherence applied to CPA, CPA → E2 clearance inhibition) are not ported.
 
 ### 2. Tuned by real use, guided by the literature
 
@@ -37,10 +37,16 @@ Clearing your browser's site data deletes your records, so export a JSON backup 
 
 - **Routes**: sublingual, oral, transdermal patch (multiple overlapping patches, targeted removal), transdermal gel (application-area scaling, scrotal-skin option), intramuscular/subcutaneous injection (EV, EC, EN, EU), and oral CPA.
 - **Chart**: E2 (pg/mL) on the left axis and CPA (ng/mL) on the right; 1d/7d/15d/30d/all views; per-route breakdown; dC/dt curve; target range band; "now" line; future projection for dose planning; PNG export.
-- **Lab calibration**: enter measured E2 (pg/mL or pmol/L) and the curve is corrected to match.
-  - *Causal mode*: each point uses only the labs available up to that time, so adding new data never rewrites the past.
-  - *Retrospective mode*: later labs also refine earlier estimates.
-  - The correction factor relaxes back toward 1.0 with a half-life of about 7 days. A single lab is deliberately shrunk toward the prior rather than trusted outright. Calibration can be turned off at any time, and measured points are drawn on the chart.
+- **Lab calibration**: enter measured E2 (pg/mL or pmol/L) and the curve is corrected to match. There are two independent choices.
+  - **Model** (algorithm):
+    - *EKF* (default): an extended Kalman filter learns two personal parameters, amplitude and clearance, one lab at a time.
+    - *OU-Kalman*: the log ratio ln(measured / predicted) is treated as an Ornstein–Uhlenbeck process (a Kalman filter, plus an RTS smoother in retrospective mode). The correction is multiplicative and relaxes back toward 1.0 with a half-life of about 7 days.
+    - *Hybrid-MIPD*: a robust MAP Bayesian fit with the population PK model as the prior and only your own labs as the likelihood. It fits amplitude, clearance and absorption with a Student-t likelihood and a Laplace covariance. With 3 or more labs a bounded Gaussian-process residual correction is added.
+  - **Time semantics**:
+    - *Causal mode*: each point uses only the labs available up to that time, so adding new data never rewrites the past.
+    - *Retrospective mode*: later labs also refine earlier estimates.
+  - Labs taken before the first dose are averaged into an endogenous baseline E2. Only the drug-derived part (measured − baseline) is learned, and the baseline is added back once.
+  - Calibration turns on only once there is at least one post-dose lab. The calibrated curve comes with a 95% confidence band on the chart. A single lab is deliberately shrunk toward the prior rather than trusted outright. Calibration can be turned off at any time, and measured points are drawn on the chart.
 - **JSON import/export** compatible with the `transmtf-hrt-tracker` format. `labResults` and `settings` (including the calibration choice) are preserved.
 - **UI**: Japanese / Chinese, dark/light theme, responsive layout for phones.
 
@@ -66,7 +72,7 @@ npm run deploy:pages # build:fat + wrangler pages deploy (Cloudflare Pages)
 npm run test:pk
 ```
 
-The calibration behaviour has a smaller sanity check:
+The calibration behaviour (every model × mode) has a smaller sanity check:
 
 ```bash
 npx tsx scripts/verify_calibration.ts
@@ -96,13 +102,18 @@ Agreement between the Python and TypeScript versions shows the port is faithful.
   "labResults": [
     { "id": "lab_1", "timeH": 498100.0, "concValue": 180, "unit": "pg/ml" }
   ],
-  "settings": { "calibration": { "enabled": true, "mode": "causal" } }
+  "settings": {
+    "calibration": { "enabled": true, "model": "ekf", "mode": "causal" },
+    "calibrationModel": "ekf",
+    "calibrationMode": "causal"
+  }
 }
 ```
 
 - `timeH` is hours since the Unix epoch (Unix seconds / 3600).
 - `unit` is `"pg/ml"` or `"pmol/l"`.
 - On import, fields other than `events` (`labResults`, `settings`, `gelProducts`, ...) are kept as they are.
+- `model` is `"ekf"`, `"ou-kalman"` or `"hybrid-mipd"`. The upstream keys `settings.calibrationModel` / `settings.calibrationMode` are read when `settings.calibration` is absent, and are written alongside it. An older `settings.calibration` without `model` is read as `"ou-kalman"`, which was the only model before.
 
 ---
 
@@ -114,7 +125,9 @@ scripts/               verification and analysis scripts
 src/
   pk/
     pk_model.ts        TypeScript PK engine
-    calibration.ts     lab-result calibration (OU-Kalman)
+    calibration.ts     lab-result calibration: shared types, baseline, OU-Kalman
+    ekf.ts             calibration model: extended Kalman filter
+    mipd.ts            calibration model: Hybrid-MIPD (robust MAP + GP residual)
     factory.ts         builds a simulator with calibration applied
   i18n/                translation layer and ja dictionaries (the key is the zh source text)
   components/          Vue components (chart, metrics, event table/modal, lab panel, import/export)

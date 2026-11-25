@@ -27,6 +27,8 @@ export interface RouteBreakdown {
   gel_pg_ml: number;
   oral_pg_ml: number;
   sublingual_pg_ml: number;
+  /** 内因性ベースライン E2 (校正時のみ非 0) */
+  baseline_pg_ml: number;
   cpa_ng_ml: number;
 }
 
@@ -42,6 +44,13 @@ export interface SimPoint {
   e2Oral: number;
   e2Sublingual: number;
   e2Dcdt: number;
+  /** 内因性ベースライン E2 (pg/mL) */
+  e2Baseline: number;
+  /** 校正時の信頼区間 (校正なしは NaN) */
+  e2Ci95Low: number;
+  e2Ci95High: number;
+  e2Ci68Low: number;
+  e2Ci68High: number;
 }
 
 export interface FullHRTJson {
@@ -56,4 +65,4 @@ export interface FullHRTJson {
 
 export type TimeWindowOption = '1d' | '7d' | '15d' | '30d' | 'all' | 'custom';
 
-export type { LabResult, CalibrationMode } from '../pk/calibration';
+export type { LabResult, CalibrationMode, CalibrationModel } from '../pk/calibration';

@@ -12,7 +12,15 @@
  */
 
 import { DoseEvent, RouteBreakdown, SimPoint } from '../types';
-import { OUCalibration, type CalibrationMode, type LabResult } from './calibration';
+import {
+  createCalibrator,
+  type Calibrator,
+  type CalibEstimate,
+  type CalibrationMode,
+  type CalibrationModel,
+  type DrugModel,
+  type LabResult,
+} from './calibration';
 
 // ==============================================================================
 // Molecular Weights and Conversion Factors
@@ -483,24 +491,30 @@ function unwrapEvent(e: DoseEvent): DoseEvent {
   };
 }
 
-function evalCompiledE2Event(ev: CompiledE2Event, tH: number): number {
+/**
+ * 1 イベントの中枢コンパートメント E2 量 (mg)。
+ * kS: 消失速度定数のスケール、aS: 吸収速度定数のスケール (校正モデル EKF / MIPD 用)。
+ * kS = aS = 1 のとき母集団モデルと完全に一致する。
+ * 本家同様、ゲルとゼロ次放出パッチには吸収スケールを掛けない。
+ */
+function evalCompiledE2Event(ev: CompiledE2Event, tH: number, kS = 1.0, aS = 1.0): number {
   const tau = tH - ev.timeH;
   if (tau <= 0.0) return 0.0;
 
   let amt = 0.0;
   const r = ev.normRoute;
+  const kClear = CorePK.kClearE2 * kS;
 
   if (r === 'sublingual') {
     if (tau > 1000.0) return 0.0;
-    const amtFast = tau < 50.0 ? bateman(ev.slDoseFast, 1.0, 1.8, 1.2, tau) : 0.0;
-    const amtSlow = bateman(ev.slDoseSlow, ev.slFSlow, 0.045, CorePK.kClearE2, tau);
+    const amtFast = tau < 50.0 ? bateman(ev.slDoseFast, 1.0, 1.8 * aS, 1.2 * kS, tau) : 0.0;
+    const amtSlow = bateman(ev.slDoseSlow, ev.slFSlow, 0.045 * aS, kClear, tau);
     amt = amtFast + amtSlow;
   } else if (r === 'oral') {
     if (tau > 1000.0) return 0.0;
-    amt = bateman(ev.e2DoseMg, 0.030, 0.045, CorePK.kClearE2, tau);
+    amt = bateman(ev.e2DoseMg, 0.030, 0.045 * aS, kClear, tau);
   } else if (r === 'patchApply') {
     const wearH = ev.patchWearH;
-    const kClear = CorePK.kClearE2;
     if (ev.patchReleaseUgDay > 0.0) {
       const rateMgH = ev.patchReleaseUgDay / 24000.0;
       if (tau <= wearH) {
@@ -513,7 +527,7 @@ function evalCompiledE2Event(ev: CompiledE2Event, tH: number): number {
       }
     } else {
       if (ev.e2DoseMg <= 0.0) return 0.0;
-      const kaFallback = 0.0035;
+      const kaFallback = 0.0035 * aS;
       if (tau <= wearH) {
         amt = bateman(ev.e2DoseMg, 1.0, kaFallback, kClear, tau);
       } else {
@@ -525,13 +539,14 @@ function evalCompiledE2Event(ev: CompiledE2Event, tH: number): number {
     }
   } else if (r === 'gel') {
     if (tau > 1200.0) return 0.0;
-    amt = bateman(ev.e2DoseMg, ev.gelF, ev.gelKa, CorePK.kClearE2, tau);
+    amt = bateman(ev.e2DoseMg, ev.gelF, ev.gelKa, kClear, tau);
   } else if (r === 'injection') {
     const depot = ev.depot;
     if (!depot || ev.e2DoseMg <= 0.0) return 0.0;
     const fracFast = depot.frac_fast;
-    const amtFast = analytic3c(tau, ev.e2DoseMg * fracFast, depot.f, depot.k1_fast, depot.k2, depot.k3);
-    const amtSlow = analytic3c(tau, ev.e2DoseMg * (1.0 - fracFast), depot.f, depot.k1_slow, depot.k2, depot.k3);
+    const k3 = depot.k3 * kS;
+    const amtFast = analytic3c(tau, ev.e2DoseMg * fracFast, depot.f, depot.k1_fast * aS, depot.k2, k3);
+    const amtSlow = analytic3c(tau, ev.e2DoseMg * (1.0 - fracFast), depot.f, depot.k1_slow * aS, depot.k2, k3);
     amt = amtFast + amtSlow;
   }
 
@@ -545,7 +560,9 @@ export class PkSimulator {
   private compiledE2: CompiledE2Event[];
   private compiledCpa: CompiledCpaEvent[];
   private weightPoints: WeightPoint[];
-  private calibration: OUCalibration | null = null;
+  private calibration: Calibrator | null = null;
+  private estCacheT = NaN;
+  private estCache: CalibEstimate | null = null;
 
   constructor(
     events: DoseEvent[],
@@ -662,22 +679,48 @@ export class PkSimulator {
     }
   }
 
+  /** 校正モデルに渡す、母集団 PK モデル(η で個別化可能)の E2 薬剤由来濃度 */
+  get drugModel(): DrugModel {
+    return {
+      drugE2At: (tH, eta) => this.drugConcentrationAt(tH, eta),
+      firstDoseH: this.compiledE2.length > 0 ? this.compiledE2[0].timeH : Infinity,
+    };
+  }
+
   /** 採血結果で E2 曲線を校正する(labs が空なら校正解除) */
-  setCalibration(labs: LabResult[], mode: CalibrationMode): this {
-    this.calibration =
-      labs.length > 0
-        ? new OUCalibration(labs, (t) => this.rawConcentrationAt(t), mode)
-        : null;
+  setCalibration(labs: LabResult[], mode: CalibrationMode, model: CalibrationModel = 'ekf'): this {
+    // 本家同様、投与後の採血が 1 件以上あるときだけ個人化曲線を使う
+    // (投与前の採血だけでは PK 情報がなく、ベースラインも加算しない)
+    const firstDoseH = this.drugModel.firstDoseH;
+    const hasPostDose = labs.some(
+      (l) => Number.isFinite(l.timeH) && l.timeH >= firstDoseH && Number(l.concValue) > 0
+    );
+    this.calibration = hasPostDose ? createCalibrator(model, mode, labs, this.drugModel) : null;
+    this.estCacheT = NaN;
+    this.estCache = null;
     return this;
   }
 
-  getCalibration(): OUCalibration | null {
+  getCalibration(): Calibrator | null {
     return this.calibration;
   }
 
-  /** 時刻 tH における校正係数 (校正なしなら 1) */
+  /** 時刻 tH における校正推定 (校正なしなら null) */
+  calibrationAt(tH: number): CalibEstimate | null {
+    if (!this.calibration) return null;
+    if (tH !== this.estCacheT) {
+      this.estCache = this.calibration.estimateAt(tH);
+      this.estCacheT = tH;
+    }
+    return this.estCache;
+  }
+
+  /** 時刻 tH における校正後/校正前の比 (校正なしなら 1) */
   calibrationFactorAt(tH: number): number {
-    return this.calibration ? this.calibration.factorAt(tH) : 1.0;
+    const est = this.calibrationAt(tH);
+    if (!est) return 1.0;
+    const raw = this.rawConcentrationAt(tH);
+    return raw >= 0.1 ? est.center / raw : 1.0;
   }
 
   getWeight(tH: number): number {
@@ -697,23 +740,34 @@ export class PkSimulator {
   }
 
   concentrationAt(tH: number): number {
-    const raw = this.rawConcentrationAt(tH);
-    return this.calibration ? raw * this.calibration.factorAt(tH) : raw;
+    const est = this.calibrationAt(tH);
+    return est ? est.center : this.rawConcentrationAt(tH);
   }
 
   /** 校正前のモデル予測 (pg/mL) */
   rawConcentrationAt(tH: number): number {
+    return this.drugConcentrationAt(tH);
+  }
+
+  /**
+   * 薬剤由来 E2 (pg/mL)。eta = [ln 振幅, ln 消失速度, ln 吸収速度] で母集団パラメータを個別化する。
+   * eta 省略時は母集団モデルそのもの。
+   */
+  drugConcentrationAt(tH: number, eta?: readonly number[]): number {
+    const s = eta ? Math.exp(eta[0] ?? 0) : 1.0;
+    const kS = eta ? Math.exp(eta[1] ?? 0) : 1.0;
+    const aS = eta ? Math.exp(eta[2] ?? 0) : 1.0;
     let totalAmtMg = 0.0;
     const evs = this.compiledE2;
     const len = evs.length;
     for (let i = 0; i < len; i++) {
       const ev = evs[i];
       if (ev.timeH > tH) break;
-      totalAmtMg += evalCompiledE2Event(ev, tH);
+      totalAmtMg += evalCompiledE2Event(ev, tH, kS, aS);
     }
     const weight = this.getWeight(tH);
     const vdMl = CorePK.vdPerKgE2 * weight * 1000.0;
-    return (totalAmtMg * 1e9) / vdMl;
+    return Math.max(0, ((totalAmtMg * 1e9) / vdMl) * s);
   }
 
   cpaConcentrationAt(tH: number): number {
@@ -755,12 +809,16 @@ export class PkSimulator {
     let oralAmt = 0.0;
     let slAmt = 0.0;
 
+    const est = this.calibrationAt(tH);
+    const kS = est ? Math.exp(est.eta[1]) : 1.0;
+    const aS = est ? Math.exp(est.eta[2]) : 1.0;
+
     const evs = this.compiledE2;
     const len = evs.length;
     for (let i = 0; i < len; i++) {
       const ev = evs[i];
       if (ev.timeH > tH) break;
-      const amt = evalCompiledE2Event(ev, tH);
+      const amt = evalCompiledE2Event(ev, tH, kS, aS);
       const r = ev.normRoute;
       if (r === 'injection') {
         injAmt += amt;
@@ -777,9 +835,17 @@ export class PkSimulator {
 
     const weight = this.getWeight(tH);
     const vdMl = CorePK.vdPerKgE2 * weight * 1000.0;
-    const scale = (1e9 / vdMl) * this.calibrationFactorAt(tH);
-
-    const totalC = (injAmt + patchAmt + gelAmt + oralAmt + slAmt) * scale;
+    const sumAmt = injAmt + patchAmt + gelAmt + oralAmt + slAmt;
+    let scale = 1e9 / vdMl;
+    let baseline = 0.0;
+    let totalC = sumAmt * scale;
+    if (est) {
+      // 経路別の内訳は、薬剤由来の校正後濃度 (center - baseline) を経路の比率で按分する
+      baseline = est.baseline;
+      totalC = est.center;
+      const drugC = Math.max(0, est.center - baseline);
+      scale = sumAmt > 0 ? drugC / sumAmt : 0;
+    }
 
     return {
       total_pg_ml: totalC,
@@ -788,6 +854,7 @@ export class PkSimulator {
       gel_pg_ml: gelAmt * scale,
       oral_pg_ml: oralAmt * scale,
       sublingual_pg_ml: slAmt * scale,
+      baseline_pg_ml: baseline,
       cpa_ng_ml: this.cpaConcentrationAt(tH),
     };
   }
@@ -799,6 +866,7 @@ export class PkSimulator {
     for (let i = 0; i < steps; i++) {
       const tH = Math.min(endH, startH + i * stepH);
       const bd = this.breakdownAt(tH);
+      const est = this.calibrationAt(tH);
       const timestampMs = Math.round(tH * 3600 * 1000);
       const dcdt = this.dCdtAt(tH);
       
@@ -814,6 +882,11 @@ export class PkSimulator {
         e2Oral: bd.oral_pg_ml,
         e2Sublingual: bd.sublingual_pg_ml,
         e2Dcdt: dcdt,
+        e2Baseline: bd.baseline_pg_ml,
+        e2Ci95Low: est ? est.ci95[0] : NaN,
+        e2Ci95High: est ? est.ci95[1] : NaN,
+        e2Ci68Low: est ? est.ci68[0] : NaN,
+        e2Ci68High: est ? est.ci68[1] : NaN,
       };
     }
 

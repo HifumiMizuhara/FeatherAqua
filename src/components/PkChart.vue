@@ -49,6 +49,7 @@ const showCpa = ref<boolean>(true);
 const showDcdt = ref<boolean>(false);
 const showNowLine = ref<boolean>(true);
 const showEventMarkers = ref<boolean>(true);
+const showCi = ref<boolean>(true);
 
 // Target Range Customization Modal
 const showTargetRange = ref<boolean>(true);
@@ -66,6 +67,7 @@ const DISPLAY_TOGGLES = [
   { key: 'breakdown', r: showBreakdown, label: '途径分拆' },
   { key: 'dcdt', r: showDcdt, label: 'dC/dt 曲线' },
   { key: 'markers', r: showEventMarkers, label: '用药标记点' },
+  { key: 'ci', r: showCi, label: '校准置信区间 (95%)' },
 ];
 
 const activeTargetRange = computed(() => {
@@ -396,6 +398,10 @@ function updateChartOptions() {
   const nowMs = nowTimestamp.value;
 
   const e2Data = pts.map(p => [p.timestampMs, Math.round(p.e2Total * 10) / 10]);
+  // 校正の 95% 信頼区間 (下限 + 幅 を積み上げて帯にする)
+  const hasCi = showCi.value && sim.getCalibration() !== null && pts.some(p => Number.isFinite(p.e2Ci95Low));
+  const ciLowData = hasCi ? pts.map(p => [p.timestampMs, Math.round(p.e2Ci95Low * 10) / 10]) : [];
+  const ciBandData = hasCi ? pts.map(p => [p.timestampMs, Math.round((p.e2Ci95High - p.e2Ci95Low) * 10) / 10]) : [];
   const cpaData = showCpa.value ? pts.map(p => [p.timestampMs, Math.round(p.cpa * 10) / 10]) : [];
   const dcdtData = showDcdt.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Dcdt * 10) / 10]) : [];
 
@@ -519,6 +525,38 @@ function updateChartOptions() {
     : [];
 
   const series: any[] = [];
+
+  if (hasCi) {
+    series.push(
+      {
+        id: '__ci_low',
+        name: '__ci_low',
+        type: 'line',
+        yAxisIndex: 0,
+        data: ciLowData,
+        stack: '__ci',
+        smooth: true,
+        showSymbol: false,
+        silent: true,
+        lineStyle: { opacity: 0 },
+        z: 1,
+      },
+      {
+        id: '__ci_band',
+        name: '__ci_band',
+        type: 'line',
+        yAxisIndex: 0,
+        data: ciBandData,
+        stack: '__ci',
+        smooth: true,
+        showSymbol: false,
+        silent: true,
+        lineStyle: { opacity: 0 },
+        areaStyle: { color: isDark ? 'rgba(244, 114, 182, 0.16)' : 'rgba(236, 72, 153, 0.13)' },
+        z: 1,
+      }
+    );
+  }
 
   // Main E2 curve
   series.push({
@@ -741,6 +779,7 @@ function updateChartOptions() {
           </div>
         `;
         for (const item of params) {
+          if (String(item.seriesName).startsWith('__ci')) continue;
           const val = item.value[1];
           const unit = item.seriesName.includes('CPA')
             ? 'ng/mL'
@@ -758,6 +797,14 @@ function updateChartOptions() {
           `;
         }
 
+        if (pt && Number.isFinite(pt.e2Ci95Low)) {
+          html += `
+            <div class="flex items-center justify-between gap-4 text-[11px] py-0.5 text-slate-500 dark:text-slate-400">
+              <span>${t('校准 95% 置信区间')}</span>
+              <span class="font-bold font-mono">${pt.e2Ci95Low.toFixed(0)}–${pt.e2Ci95High.toFixed(0)} pg/mL</span>
+            </div>
+          `;
+        }
         html += `
           <div class="flex items-center justify-between gap-4 text-[11px] pt-1 mt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-slate-500 dark:text-slate-400">
             <span class="flex items-center gap-1">
@@ -772,6 +819,7 @@ function updateChartOptions() {
       },
     },
     legend: {
+      data: series.map((x: any) => x.name).filter((n: string) => !n.startsWith('__')),
       type: isMobile ? 'scroll' : 'plain',
       top: 0,
       left: isMobile ? 'center' : undefined,
@@ -944,6 +992,7 @@ watch(
     customMin.value,
     customMax.value,
     showEventMarkers.value,
+    showCi.value,
     props.darkMode
   ],
   () => {
