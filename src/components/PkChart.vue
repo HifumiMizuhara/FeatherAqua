@@ -334,8 +334,22 @@ const currentNowConcentration = computed(() => {
 });
 
 // Summary Stats for active window
+// Only observed (past) points are used: future predictions decay toward 0 without
+// further doses, which would make Min/trough (and Avg) meaningless. Points before the
+// first dose are excluded as well, since the pre-treatment baseline is not a trough.
 const windowStats = computed(() => {
-  const pts = simulationPoints.value;
+  const evs = simulator.value.events;
+  const nowH = nowTimestamp.value / (3600 * 1000);
+  let lowerMs = -Infinity;
+  let upperMs = nowTimestamp.value;
+  if (evs && evs.length > 0) {
+    const firstH = evs[0].timeH;
+    const lastH = evs[evs.length - 1].timeH;
+    lowerMs = firstH * 3600 * 1000;
+    // Same rule as timeRangeBounds: if now is far from the events, stop at the last dose.
+    if (Math.abs(nowH - lastH) >= 24 * 120) upperMs = Math.min(upperMs, lastH * 3600 * 1000);
+  }
+  const pts = simulationPoints.value.filter((p) => p.timestampMs >= lowerMs && p.timestampMs <= upperMs);
   if (pts.length === 0) return { e2Avg: 0, e2Max: 0, e2Min: 0, cpaAvg: 0, cpaMax: 0, cpaMin: 0, dcdtMax: 0, dcdtMin: 0 };
   
   let sumE2 = 0;
