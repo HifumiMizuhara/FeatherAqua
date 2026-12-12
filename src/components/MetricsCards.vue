@@ -58,15 +58,15 @@ function formatDiffText(ev: DoseEvent | null, currentNowH: number, emptyText: st
   if (!ev) return emptyText;
   const diffH = currentNowH - ev.timeH;
   if (diffH < 0) {
-    return t('最近记录为计划用药');
+    return t('metrics.planned');
   } else if (diffH < 1) {
     const mins = Math.max(1, Math.round(diffH * 60));
-    return t('上次服药: {n}分钟前', { n: mins });
+    return t('metrics.minutesAgo', { n: mins });
   } else if (diffH < 24) {
-    return t('上次服药: {n}小时前', { n: diffH.toFixed(1) });
+    return t('metrics.hoursAgo', { n: diffH.toFixed(1) });
   } else {
     const days = (diffH / 24).toFixed(1);
-    return t('上次服药: {n}天前', { n: days });
+    return t('metrics.daysAgo', { n: days });
   }
 }
 
@@ -91,8 +91,8 @@ const currentStatus = computed(() => {
     cpa: bd.cpa_ng_ml,
     weight,
     activePatches: activePatchesCount,
-    e2DoseDiffText: formatDiffText(latestE2Event.value, currentNowH, t('暂无雌激素用药')),
-    cpaDoseDiffText: formatDiffText(latestCpaEvent.value, currentNowH, t('未录入CPA记录')),
+    e2DoseDiffText: formatDiffText(latestE2Event.value, currentNowH, t('metrics.noEstrogen')),
+    cpaDoseDiffText: formatDiffText(latestCpaEvent.value, currentNowH, t('metrics.noCpa')),
     nowTimeStr: formatTimeH(currentNowH, 'HH:mm'),
   };
 });
@@ -105,7 +105,7 @@ const currentDcdtInfo = computed(() => {
       value: 0,
       text: '0.0',
       status: 'plateau',
-      label: t('暂无用药'),
+      label: t('metrics.noDose'),
       peakPrediction: null as { hoursFromNow: number; timeFormatted: string; peakC: number } | null,
     };
   }
@@ -137,22 +137,22 @@ const currentDcdtInfo = computed(() => {
   }
 
   let status: 'rapid-rise' | 'gentle-rise' | 'plateau' | 'gentle-fall' | 'rapid-fall' = 'plateau';
-  let label = t('平稳平台');
+  let label = t('metrics.stable');
   if (dcdt >= 5.0) {
     status = 'rapid-rise';
-    label = t('快速吸收');
+    label = t('metrics.absorbing');
   } else if (dcdt > 0.1) {
     status = 'gentle-rise';
-    label = t('浓度上升');
+    label = t('metrics.rising');
   } else if (dcdt <= -5.0) {
     status = 'rapid-fall';
-    label = t('快速下降');
+    label = t('metrics.dropping');
   } else if (dcdt < -0.1) {
     status = 'gentle-fall';
-    label = t('代谢清除');
+    label = t('metrics.elimination');
   } else {
     status = 'plateau';
-    label = t('平稳平台');
+    label = t('metrics.stable');
   }
 
   const sign = dcdt > 0 ? '+' : '';
@@ -175,7 +175,7 @@ const currentDcdtInfo = computed(() => {
       <div class="flex items-center justify-between">
         <span class="text-[10px] sm:text-xs font-bold text-pink-600 dark:text-pink-400 uppercase tracking-wider truncate flex items-center gap-1">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
-          {{ t('此刻 E2 浓度') }}
+          {{ t('metrics.e2') }}
         </span>
         <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-pink-100 dark:bg-pink-900/50 flex items-center justify-center text-pink-600 dark:text-pink-300 flex-shrink-0">
           <HeartPulse class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -200,7 +200,7 @@ const currentDcdtInfo = computed(() => {
               ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
               : 'bg-slate-100 text-slate-600 border-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
           ]"
-          :title="t('实时变化率 dC/dt: {v} pg/mL·h ({label})', { v: currentDcdtInfo.text, label: currentDcdtInfo.label })"
+          :title="t('metrics.rate', { v: currentDcdtInfo.text, label: currentDcdtInfo.label })"
         >
           <TrendingUp v-if="currentDcdtInfo.value > 0.1" class="w-3 h-3" />
           <TrendingDown v-else-if="currentDcdtInfo.value < -0.1" class="w-3 h-3" />
@@ -216,11 +216,11 @@ const currentDcdtInfo = computed(() => {
           <span class="truncate">{{ currentStatus.e2DoseDiffText }}</span>
         </div>
         <div v-if="currentStatus.calibFactor !== null" class="flex items-center gap-1 text-[10px] font-medium text-rose-600 dark:text-rose-400 truncate">
-          <span>{{ t('已用验血校准 (×{f})', { f: currentStatus.calibFactor.toFixed(2) }) }}</span>
+          <span>{{ t('metrics.calibrated', { f: currentStatus.calibFactor.toFixed(2) }) }}</span>
         </div>
         <div v-if="currentDcdtInfo.peakPrediction" class="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 truncate">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
-          <span>{{ t('预测约 {time} 达峰 (~{c} pg/mL)', { time: currentDcdtInfo.peakPrediction.timeFormatted, c: currentDcdtInfo.peakPrediction.peakC.toFixed(0) }) }}</span>
+          <span>{{ t('metrics.peak', { time: currentDcdtInfo.peakPrediction.timeFormatted, c: currentDcdtInfo.peakPrediction.peakC.toFixed(0) }) }}</span>
         </div>
       </div>
     </div>
@@ -230,7 +230,7 @@ const currentDcdtInfo = computed(() => {
       <div class="flex items-center justify-between">
         <span class="text-[10px] sm:text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider truncate flex items-center gap-1">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
-          {{ t('此刻 CPA 浓度') }}
+          {{ t('metrics.cpa') }}
         </span>
         <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center text-indigo-600 dark:text-indigo-300 flex-shrink-0">
           <ShieldCheck class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -251,7 +251,7 @@ const currentDcdtInfo = computed(() => {
     <!-- Card 3: Weight & Vd -->
     <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between">
       <div class="flex items-center justify-between">
-        <span class="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{{ t('当前记录体重') }}</span>
+        <span class="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{{ t('metrics.weight') }}</span>
         <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 flex-shrink-0">
           <Scale class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </div>
@@ -268,17 +268,17 @@ const currentDcdtInfo = computed(() => {
     <!-- Card 4: Event stats -->
     <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between">
       <div class="flex items-center justify-between">
-        <span class="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{{ t('用药事件统计') }}</span>
+        <span class="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{{ t('metrics.count') }}</span>
         <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 flex-shrink-0">
           <Pill class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </div>
       </div>
       <div class="mt-1.5 sm:mt-2 flex items-baseline gap-1">
         <span class="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100">{{ events.length }}</span>
-        <span class="text-[10px] sm:text-xs font-normal text-slate-500">{{ t('条') }}</span>
+        <span class="text-[10px] sm:text-xs font-normal text-slate-500">{{ t('metrics.eventUnit') }}</span>
       </div>
       <div class="mt-1 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-        {{ t('佩戴中贴片:') }} <span class="font-bold text-cyan-600 dark:text-cyan-400">{{ currentStatus.activePatches }}</span> {{ t('张') }}
+        {{ t('metrics.activePatches') }} <span class="font-bold text-cyan-600 dark:text-cyan-400">{{ currentStatus.activePatches }}</span> {{ t('metrics.patchUnit') }}
       </div>
     </div>
   </div>

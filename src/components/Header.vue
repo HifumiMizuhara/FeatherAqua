@@ -34,13 +34,13 @@ const emit = defineEmits<{
         <div class="min-w-0">
           <h1 class="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white leading-tight">FeatherAqua</h1>
           <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block md:hidden xl:block truncate leading-tight">
-            {{ t('跨性别女性 (Transfem GAHT) 血药浓度动力学模拟') }}
+            {{ t('metrics.subtitle') }}
           </p>
         </div>
       </div>
 
       <!-- Desktop tabs -->
-      <nav class="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl" :aria-label="t('主要导航')" role="tablist">
+      <nav class="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl" :aria-label="t('nav.main')" role="tablist">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -69,13 +69,13 @@ const emit = defineEmits<{
           class="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors whitespace-nowrap"
         >
           <Plus class="w-4 h-4" />
-          <span>{{ t('记录用药') }}</span>
+          <span>{{ t('nav.record') }}</span>
         </button>
         <button
           @click="emit('toggleDark')"
           class="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          :title="darkMode ? t('切换浅色模式') : t('切换深色模式')"
-          :aria-label="darkMode ? t('切换浅色模式') : t('切换深色模式')"
+          :title="darkMode ? t('metrics.light') : t('metrics.dark')"
+          :aria-label="darkMode ? t('metrics.light') : t('metrics.dark')"
         >
           <Sun v-if="darkMode" class="w-4 h-4 text-amber-400" />
           <Moon v-else class="w-4 h-4" />
@@ -87,7 +87,7 @@ const emit = defineEmits<{
   <!-- Mobile bottom tab bar -->
   <nav
     class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 pb-[env(safe-area-inset-bottom)]"
-    :aria-label="t('主要导航')"
+    :aria-label="t('nav.main')"
     role="tablist"
   >
     <div class="grid" :style="{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }">

@@ -10,7 +10,8 @@
     "build:fat": "vue-tsc && vite build && cp dist/index.html dist/featheraqua-app.html",
     "deploy:pages": "npm run build:fat && wrangler pages deploy dist --project-name featheraqua-pk",
     "preview": "vite preview",
-    "test:pk": "tsx scripts/verify_pk.ts"
+    "test:pk": "tsx scripts/verify_pk.ts",
+    "test:i18n": "tsx scripts/verify_i18n.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -18,7 +19,8 @@
     "echarts": "^5.5.0",
     "lucide-vue-next": "^0.368.0",
     "tailwind-merge": "^2.2.2",
-    "vue": "^3.4.21"
+    "vue": "^3.4.21",
+    "vue-i18n": "^11.4.29"
   },
   "devDependencies": {
     "@types/node": "^20.12.7",

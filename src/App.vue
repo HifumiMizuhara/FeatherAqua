@@ -106,10 +106,10 @@ window.addEventListener('popstate', () => {
 });
 
 const tabs = computed<TabDef[]>(() => [
-  { id: 'home', label: t('概览'), icon: LineChart },
-  { id: 'doses', label: t('用药记录'), icon: Pill, badge: hrtPackage.value.events.length || undefined },
-  { id: 'labs', label: t('验血校准'), icon: FlaskConical, badge: labs.value.length || undefined },
-  { id: 'settings', label: t('数据与设置'), icon: Settings2 },
+  { id: 'home', label: t('nav.overview'), icon: LineChart },
+  { id: 'doses', label: t('nav.medication'), icon: Pill, badge: hrtPackage.value.events.length || undefined },
+  { id: 'labs', label: t('nav.labs'), icon: FlaskConical, badge: labs.value.length || undefined },
+  { id: 'settings', label: t('nav.settings'), icon: Settings2 },
 ]);
 
 // Modals
@@ -158,7 +158,7 @@ watch(
   locale,
   (l) => {
     document.documentElement.lang = l;
-    document.title = t('FeatherAqua HRT PK Simulator - 跨性别女性HRT血药浓度模拟');
+    document.title = t('metrics.title');
   },
   { immediate: true }
 );
@@ -204,7 +204,7 @@ function handleSaveEvent(saved: DoseEvent) {
 }
 
 function handleDeleteEvent(id: string) {
-  if (!confirm(t('确定要删除这条用药记录吗？'))) return;
+  if (!confirm(t('metrics.confirmDelete'))) return;
   hrtPackage.value = {
     ...hrtPackage.value,
     events: hrtPackage.value.events.filter(e => e.id !== id),
@@ -213,13 +213,13 @@ function handleDeleteEvent(id: string) {
 
 function handleClearAll() {
   // 投薬記録・採血記録をすべて消去 (言語/テーマ設定は別キーなので保持される)
-  if (!confirm(t('确定要清空全部用药记录与验血记录吗？此操作无法撤销。'))) return;
+  if (!confirm(t('nav.confirmClear'))) return;
   hrtPackage.value = JSON.parse(JSON.stringify(EMPTY_HRT_PACKAGE));
 }
 
 function handleLoadExample() {
   if (hrtPackage.value.events.length > 0) {
-    if (!confirm(t('当前已有用药记录，载入示例数据将覆盖现有记录，确定继续吗？'))) return;
+    if (!confirm(t('metrics.confirmDemo'))) return;
   }
   hrtPackage.value = JSON.parse(JSON.stringify(DEFAULT_HRT_DATA));
   selectTab('home');

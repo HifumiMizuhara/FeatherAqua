@@ -60,29 +60,29 @@ const isSettingsOpen = ref<boolean>(false);
 
 // グラフ設定シート用の定義
 const FUTURE_OPTIONS = [24, 48, 72, 168, 336] as const;
-const futureLabel = (h: number) => t(`+${h / 24}天`);
+const futureLabel = (h: number) => t('chart.futureDays', { days: h / 24 });
 const DISPLAY_TOGGLES = [
-  { key: 'now', r: showNowLine, label: '“现在”线' },
-  { key: 'cpa', r: showCpa, label: 'CPA曲线' },
-  { key: 'breakdown', r: showBreakdown, label: '途径分拆' },
-  { key: 'dcdt', r: showDcdt, label: 'dC/dt 曲线' },
-  { key: 'markers', r: showEventMarkers, label: '用药标记点' },
-  { key: 'ci', r: showCi, label: '校准置信区间 (95%)' },
-];
+  { key: 'now', r: showNowLine, label: 'chart.nowLine' },
+  { key: 'cpa', r: showCpa, label: 'chart.cpaLine' },
+  { key: 'breakdown', r: showBreakdown, label: 'chart.breakdown' },
+  { key: 'dcdt', r: showDcdt, label: 'chart.rateLine' },
+  { key: 'markers', r: showEventMarkers, label: 'chart.markers' },
+  { key: 'ci', r: showCi, label: 'lab.confidenceLabel' },
+] as const;
 
 const activeTargetRange = computed(() => {
   if (targetRangeMode.value === '100-200') {
-    return { min: 100, max: 200, label: t('100 ~ 200 pg/mL (WPATH标准)') };
+    return { min: 100, max: 200, label: t('chart.standardRange') };
   } else if (targetRangeMode.value === '50-150') {
-    return { min: 50, max: 150, label: t('50 ~ 150 pg/mL (保守/维持)') };
+    return { min: 50, max: 150, label: t('chart.conservativeRange') };
   } else if (targetRangeMode.value === '200-300') {
-    return { min: 200, max: 300, label: t('200 ~ 300 pg/mL (单药高雌)') };
+    return { min: 200, max: 300, label: t('chart.monoRange') };
   } else {
     const rawMin = Math.max(0, Number(customMin.value) || 0);
     const rawMax = Math.max(0, Number(customMax.value) || 300);
     const min = Math.min(rawMin, rawMax);
     const max = Math.max(rawMin, rawMax);
-    return { min, max, label: t('{min} ~ {max} pg/mL (自定义)', { min, max }) };
+    return { min, max, label: t('chart.customRange', { min, max }) };
   }
 });
 
@@ -242,10 +242,10 @@ const futurePlanning = computed(() => {
     const diffHours = dropBelowH - nowH;
     dropTimeFormatted = formatTimeH(dropBelowH, 'MM-dd HH:mm');
     if (diffHours < 24) {
-      dropTimeDiffStr = t('{n}小时后', { n: diffHours.toFixed(1) });
+      dropTimeDiffStr = t('chart.hoursLater', { n: diffHours.toFixed(1) });
     } else {
       const days = (diffHours / 24).toFixed(1);
-      dropTimeDiffStr = t('{d}天后 ({h}小时)', { d: days, h: diffHours.toFixed(0) });
+      dropTimeDiffStr = t('chart.daysLater', { d: days, h: diffHours.toFixed(0) });
     }
   }
 
@@ -255,10 +255,10 @@ const futurePlanning = computed(() => {
     const diffHours = peakFutureH - nowH;
     peakTimeFormatted = formatTimeH(peakFutureH, 'MM-dd HH:mm');
     if (diffHours < 24) {
-      peakTimeDiffStr = t('{n}小时后', { n: diffHours.toFixed(1) });
+      peakTimeDiffStr = t('chart.hoursLater', { n: diffHours.toFixed(1) });
     } else {
       const days = (diffHours / 24).toFixed(1);
-      peakTimeDiffStr = t('{d}天后 ({h}小时)', { d: days, h: diffHours.toFixed(0) });
+      peakTimeDiffStr = t('chart.daysLater', { d: days, h: diffHours.toFixed(0) });
     }
   }
 
@@ -306,7 +306,7 @@ const simulationPointsMap = computed<Map<number, SimPoint>>(() => {
 const peakSentenceHtml = computed(() => {
   const fp = futurePlanning.value;
   const em = (v: string | number) => `<strong class="text-emerald-600 dark:text-emerald-400 font-bold">${v}</strong>`;
-  return t('此刻处于吸收上升期 (dC/dt: {dcdt} pg/mL·h)，预计将于 {time} (约 {diff}) 达峰至 {peak} pg/mL。', {
+  return t('chart.peakPrediction', {
     dcdt: em(fp.currentDcdtStr),
     time: em(fp.peakTimeFormatted),
     diff: fp.peakTimeDiffStr,
@@ -317,7 +317,7 @@ const peakSentenceHtml = computed(() => {
 const dropSentenceHtml = computed(() => {
   const fp = futurePlanning.value;
   const pk = (v: string | number) => `<strong class="text-pink-600 dark:text-pink-400 font-bold">${v}</strong>`;
-  return t('预计浓度将于 {time} (约 {diff}) 跌破目标下限 {min} pg/mL，建议在此时间前安排下一次服药以平抑低谷。', {
+  return t('chart.troughPrediction', {
     time: pk(fp.dropTimeFormatted),
     diff: pk(fp.dropTimeDiffStr),
     min: fp.targetMin,
@@ -434,9 +434,9 @@ function updateChartOptions() {
         const normR = normalizeRoute(ev.route);
         const routeInfo = ROUTE_LABELS[normR] || { label: ev.route, color: '#ec4899' };
         const labelText = normR === 'patchApply'
-          ? t('贴片 {n}µg', { n: ev.extras?.releaseRateUGPerDay || 50 })
+          ? t('chart.patchDose', { n: ev.extras?.releaseRateUGPerDay || 50 })
           : normR === 'patchRemove'
-          ? t('撕贴片')
+          ? t('chart.removePatch')
           : `${ev.ester} ${ev.doseMG}mg`;
 
         eventMarkPoints.push({
@@ -463,7 +463,7 @@ function updateChartOptions() {
   // 1. "Now" vertical line
   if (showNowLine.value) {
     markLineData.push({
-      name: t('现在'),
+      name: t('chart.now'),
       xAxis: nowMs,
       lineStyle: {
         color: '#f43f5e', // rose-500
@@ -471,7 +471,7 @@ function updateChartOptions() {
         type: 'dashed',
       },
       label: {
-        formatter: t('📍现在'),
+        formatter: t('chart.nowMarker'),
         position: isMobile ? 'insideEndBottom' : 'insideEndTop',
         color: '#f43f5e',
         fontWeight: 'bold',
@@ -490,12 +490,12 @@ function updateChartOptions() {
     const { min, max } = activeTargetRange.value;
     markLineData.push(
       {
-        name: t('目标下限 ({min} pg/mL)', { min }),
+        name: t('chart.lowerLimit', { min }),
         yAxis: min,
         lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
         label: {
           position: isMobile ? 'insideStartTop' : 'insideEndTop',
-          formatter: isMobile ? t('下限: {min}', { min }) : t('目标下限: {min} pg/mL', { min }),
+          formatter: isMobile ? t('chart.lowerShort', { min }) : t('chart.lowerValue', { min }),
           color: '#10b981',
           fontSize: isMobile ? 9 : 11,
           backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
@@ -504,12 +504,12 @@ function updateChartOptions() {
         },
       },
       {
-        name: t('目标上限 ({max} pg/mL)', { max }),
+        name: t('chart.upperLimit', { max }),
         yAxis: max,
         lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
         label: {
           position: isMobile ? 'insideStartTop' : 'insideEndTop',
-          formatter: isMobile ? t('上限: {max}', { max }) : t('目标上限: {max} pg/mL', { max }),
+          formatter: isMobile ? t('chart.upperShort', { max }) : t('chart.upperValue', { max }),
           color: '#10b981',
           fontSize: isMobile ? 9 : 11,
           backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
@@ -525,7 +525,7 @@ function updateChartOptions() {
     ? [
         [
           {
-            name: t('目标血药浓度区间'),
+            name: t('chart.targetBand'),
             yAxis: activeTargetRange.value.min,
             itemStyle: {
               color: isDark ? 'rgba(16, 185, 129, 0.09)' : 'rgba(16, 185, 129, 0.08)',
@@ -574,7 +574,7 @@ function updateChartOptions() {
 
   // Main E2 curve
   series.push({
-    name: t('雌二醇 E2 总浓度'),
+    name: t('chart.totalE2'),
     type: 'line',
     yAxisIndex: 0,
     data: e2Data,
@@ -613,7 +613,7 @@ function updateChartOptions() {
   if (showBreakdown.value) {
     series.push(
       {
-        name: t('舌下含服 (Sublingual)'),
+        name: t('chart.sublingual'),
         type: 'line',
         yAxisIndex: 0,
         data: slData,
@@ -622,7 +622,7 @@ function updateChartOptions() {
         lineStyle: { width: 1.5, type: 'dashed', color: '#db2777' },
       },
       {
-        name: t('口服吞服 (Oral)'),
+        name: t('chart.oral'),
         type: 'line',
         yAxisIndex: 0,
         data: oralData,
@@ -631,7 +631,7 @@ function updateChartOptions() {
         lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' },
       },
       {
-        name: t('透皮贴剂 (Patch)'),
+        name: t('chart.patch'),
         type: 'line',
         yAxisIndex: 0,
         data: patchData,
@@ -640,7 +640,7 @@ function updateChartOptions() {
         lineStyle: { width: 1.5, type: 'dashed', color: '#06b6d4' },
       },
       {
-        name: t('经皮凝胶 (Gel)'),
+        name: t('chart.gel'),
         type: 'line',
         yAxisIndex: 0,
         data: gelData,
@@ -649,7 +649,7 @@ function updateChartOptions() {
         lineStyle: { width: 1.5, type: 'dashed', color: '#10b981' },
       },
       {
-        name: t('注射 (Injection)'),
+        name: t('chart.injection'),
         type: 'line',
         yAxisIndex: 0,
         data: injData,
@@ -663,7 +663,7 @@ function updateChartOptions() {
   // CPA curve (secondary y-axis)
   if (showCpa.value) {
     series.push({
-      name: t('醋酸环丙孕酮 CPA'),
+      name: t('chart.cpa'),
       type: 'line',
       yAxisIndex: 1,
       data: cpaData,
@@ -688,7 +688,7 @@ function updateChartOptions() {
   // dC/dt Rate curve (tertiary y-axis)
   if (showDcdt.value) {
     series.push({
-      name: t('E2 变化率 dC/dt'),
+      name: t('chart.rate'),
       type: 'line',
       yAxisIndex: 2,
       data: dcdtData,
@@ -707,7 +707,7 @@ function updateChartOptions() {
         symbol: ['none', 'none'],
         data: [
           {
-            name: t('平衡点 (dC/dt=0)'),
+            name: t('chart.equilibrium'),
             yAxis: 0,
             lineStyle: {
               color: isDark ? 'rgba(6, 182, 212, 0.45)' : 'rgba(6, 182, 212, 0.55)',
@@ -735,7 +735,7 @@ function updateChartOptions() {
     .map((l) => [Math.round(l.timeH * 3600 * 1000), Math.round(convertToPgMl(l.concValue, l.unit) * 10) / 10]);
   if (labData.length > 0) {
     series.push({
-      name: t('实测 E2 (验血)'),
+      name: t('lab.measuredE2'),
       type: 'scatter',
       yAxisIndex: 0,
       data: labData,
@@ -771,20 +771,20 @@ function updateChartOptions() {
 
         let badgeHtml = '';
         if (isNearNow) {
-          badgeHtml = `<span class="px-1.5 py-0.5 bg-rose-500 text-white rounded text-[10px] font-bold">${t('现在')}</span>`;
+          badgeHtml = `<span class="px-1.5 py-0.5 bg-rose-500 text-white rounded text-[10px] font-bold">${t('chart.now')}</span>`;
         } else if (isFuture) {
           const futureTag = diffHours < 24 ? `+${diffHours.toFixed(1)}h` : `+${(diffHours / 24).toFixed(1)}d`;
-          badgeHtml = `<span class="px-1.5 py-0.5 bg-indigo-500 text-white rounded text-[10px] font-bold">${t('未来预测 ({tag})', { tag: futureTag })}</span>`;
+          badgeHtml = `<span class="px-1.5 py-0.5 bg-indigo-500 text-white rounded text-[10px] font-bold">${t('chart.future', { tag: futureTag })}</span>`;
         }
 
         const pt = ptsMap.get(timestamp);
         const dcdtVal = pt ? pt.e2Dcdt : sim.dCdtAt(timestamp / (3600 * 1000));
         const dcdtSign = dcdtVal > 0 ? '+' : '';
         const dcdtTrend = dcdtVal > 0.1
-          ? `<span style="color:#10b981;font-weight:bold;">${t('↗ 吸收上升')}</span>`
+          ? `<span style="color:#10b981;font-weight:bold;">${t('chart.rising')}</span>`
           : dcdtVal < -0.1
-          ? `<span style="color:#f59e0b;font-weight:bold;">${t('↘ 代谢消除')}</span>`
-          : `<span style="color:#64748b;font-weight:bold;">${t('➜ 峰谷平衡')}</span>`;
+          ? `<span style="color:#f59e0b;font-weight:bold;">${t('chart.falling')}</span>`
+          : `<span style="color:#64748b;font-weight:bold;">${t('chart.balanced')}</span>`;
 
         let html = `
           <div class="flex items-center justify-between gap-3 text-xs mb-1.5 border-b border-slate-200/60 dark:border-slate-700/60 pb-1">
@@ -814,7 +814,7 @@ function updateChartOptions() {
         if (pt && Number.isFinite(pt.e2Ci95Low)) {
           html += `
             <div class="flex items-center justify-between gap-4 text-[11px] py-0.5 text-slate-500 dark:text-slate-400">
-              <span>${t('校准 95% 置信区间')}</span>
+              <span>${t('lab.confidence')}</span>
               <span class="font-bold font-mono">${pt.e2Ci95Low.toFixed(0)}–${pt.e2Ci95High.toFixed(0)} pg/mL</span>
             </div>
           `;
@@ -823,7 +823,7 @@ function updateChartOptions() {
           <div class="flex items-center justify-between gap-4 text-[11px] pt-1 mt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-slate-500 dark:text-slate-400">
             <span class="flex items-center gap-1">
               <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#06b6d4;"></span>
-              <span>${t('E2 变化率 (dC/dt)')}</span>
+              <span>${t('chart.rateLabel')}</span>
             </span>
             <span class="font-bold font-mono">${dcdtSign}${dcdtVal.toFixed(1)} pg/mL·h ${dcdtTrend}</span>
           </div>
@@ -884,7 +884,7 @@ function updateChartOptions() {
     yAxis: [
       {
         type: 'value',
-        name: isMobile ? 'E2 (pg/mL)' : t('雌二醇 E2 (pg/mL)'),
+        name: isMobile ? 'E2 (pg/mL)' : t('chart.e2Axis'),
         nameTextStyle: {
           color: '#ec4899',
           align: 'left',
@@ -903,7 +903,7 @@ function updateChartOptions() {
       },
       {
         type: 'value',
-        name: isMobile ? 'CPA (ng/mL)' : t('抗雄 CPA (ng/mL)'),
+        name: isMobile ? 'CPA (ng/mL)' : t('chart.cpaAxis'),
         nameTextStyle: {
           color: '#6366f1',
           align: 'right',
@@ -918,7 +918,7 @@ function updateChartOptions() {
       },
       {
         type: 'value',
-        name: isMobile ? 'dC/dt' : t('变化率 dC/dt (pg/mL·h)'),
+        name: isMobile ? 'dC/dt' : t('chart.rateAxis'),
         nameTextStyle: {
           color: '#06b6d4',
           align: 'right',
@@ -1060,9 +1060,9 @@ onUnmounted(() => {
     <!-- Toolbar: 表示範囲 + グラフ設定 + 書き出し だけを常時表示 -->
     <div class="flex flex-col gap-2">
       <div class="flex items-center gap-2">
-        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl flex-1 sm:flex-none min-w-0" role="radiogroup" :aria-label="t('视野')">
+        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl flex-1 sm:flex-none min-w-0" role="radiogroup" :aria-label="t('chart.view')">
           <span class="hidden sm:flex text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 items-center gap-1 shrink-0">
-            <Calendar class="w-3.5 h-3.5" /> {{ t('视野') }}
+            <Calendar class="w-3.5 h-3.5" /> {{ t('chart.view') }}
           </span>
           <button
             v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
@@ -1075,23 +1075,23 @@ onUnmounted(() => {
               ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
           >
-            {{ opt === 'all' ? t('全部') : opt.toUpperCase() }}
+            {{ opt === 'all' ? t('chart.all') : opt.toUpperCase() }}
           </button>
         </div>
         <button
           @click="isSettingsOpen = true"
           class="sm:ml-auto flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
-          :title="t('图表设置')"
-          :aria-label="t('图表设置')"
+          :title="t('nav.chart')"
+          :aria-label="t('nav.chart')"
         >
           <SlidersHorizontal class="w-4 h-4" />
-          <span class="hidden sm:inline">{{ t('图表设置') }}</span>
+          <span class="hidden sm:inline">{{ t('nav.chart') }}</span>
         </button>
         <button
           @click="exportImage"
           class="flex items-center justify-center h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
-          :title="t('导出高清图表PNG')"
-          :aria-label="t('导出高清图表PNG')"
+          :title="t('chart.exportPng')"
+          :aria-label="t('chart.exportPng')"
         >
           <Download class="w-4 h-4" />
         </button>
@@ -1101,13 +1101,13 @@ onUnmounted(() => {
       <button
         @click="isSettingsOpen = true"
         class="flex flex-wrap items-center gap-1.5 text-[11px] text-left"
-        :aria-label="t('图表设置')"
+        :aria-label="t('nav.chart')"
       >
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
-          <Clock class="w-3 h-3" /> {{ t('预测') }} {{ futureLabel(futureHours) }}
+          <Clock class="w-3 h-3" /> {{ t('chart.forecast') }} {{ futureLabel(futureHours) }}
         </span>
         <span v-if="showTargetRange" class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-          {{ t('目标: {min}~{max}', { min: activeTargetRange.min, max: activeTargetRange.max }) }}
+          {{ t('chart.target', { min: activeTargetRange.min, max: activeTargetRange.max }) }}
         </span>
         <span
           v-for="tg in DISPLAY_TOGGLES.filter((x) => x.r.value)"
@@ -1130,29 +1130,29 @@ onUnmounted(() => {
           <Pill class="w-6 h-6 sm:w-7 sm:h-7" />
         </div>
         <h4 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
-          {{ t('当前暂无用药记录') }}
+          {{ t('chart.empty') }}
         </h4>
         <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 leading-relaxed">
-          {{ t('您可以直接录入个人用药记录，或导入现有的 JSON 历史文件；也可以随时载入示例数据体验模拟效果。') }}
+          {{ t('chart.emptyHint') }}
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2">
           <button
             @click="emit('openAdd')"
             class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
           >
-            <Plus class="w-3.5 h-3.5" /> {{ t('录入第一条用药') }}
+            <Plus class="w-3.5 h-3.5" /> {{ t('chart.firstDose') }}
           </button>
           <button
             @click="emit('openImport')"
             class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
           >
-            <Upload class="w-3.5 h-3.5" /> {{ t('导入用药记录 (JSON)') }}
+            <Upload class="w-3.5 h-3.5" /> {{ t('chart.importEvents') }}
           </button>
           <button
             @click="emit('loadExample')"
             class="px-3 py-1.5 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
           >
-            <Sparkles class="w-3.5 h-3.5" /> {{ t('载入示例演示') }}
+            <Sparkles class="w-3.5 h-3.5" /> {{ t('chart.demo') }}
           </button>
         </div>
       </div>
@@ -1168,7 +1168,7 @@ onUnmounted(() => {
           <Sparkles class="w-3.5 h-3.5" />
         </div>
         <div class="text-slate-700 dark:text-slate-300 leading-relaxed">
-          <span class="font-bold text-slate-900 dark:text-slate-100 mr-1">{{ t('用药频次与变化趋势预测:') }}</span>
+          <span class="font-bold text-slate-900 dark:text-slate-100 mr-1">{{ t('chart.trend') }}</span>
           <template v-if="futurePlanning.peakFound">
             <span>
               <span v-html="peakSentenceHtml"></span>
@@ -1176,7 +1176,7 @@ onUnmounted(() => {
           </template>
           <template v-if="futurePlanning.isCurrentlyBelow">
             <span class="text-amber-600 dark:text-amber-400 font-semibold">
-              {{ t('当前实时浓度 ({cur} pg/mL) 低于目标下限 ({min} pg/mL)，建议遵照医嘱按时补药。', { cur: currentNowConcentration.e2.toFixed(1), min: futurePlanning.targetMin }) }}
+              {{ t('chart.belowTarget', { cur: currentNowConcentration.e2.toFixed(1), min: futurePlanning.targetMin }) }}
             </span>
           </template>
           <template v-else-if="futurePlanning.dropBelowH !== null">
@@ -1186,7 +1186,7 @@ onUnmounted(() => {
           </template>
           <template v-else>
             <span class="text-emerald-700 dark:text-emerald-300 font-medium">
-              {{ t('在未来 {h} 小时内浓度均稳定维持在目标下限 ({min} pg/mL) 之上，当前频次维持效果良好。', { h: futurePlanning.futureHours, min: futurePlanning.targetMin }) }}
+              {{ t('chart.stable', { h: futurePlanning.futureHours, min: futurePlanning.targetMin }) }}
             </span>
           </template>
         </div>
@@ -1194,9 +1194,9 @@ onUnmounted(() => {
 
       <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-pink-100/60 dark:border-pink-900/30 flex-wrap">
         <span v-if="futurePlanning.peakFound" class="mr-1">
-          {{ t('预测峰值:') }} <strong class="text-emerald-600 dark:text-emerald-400 font-bold">{{ futurePlanning.peakFutureE2.toFixed(0) }} pg/mL</strong>
+          {{ t('chart.peak') }} <strong class="text-emerald-600 dark:text-emerald-400 font-bold">{{ futurePlanning.peakFutureE2.toFixed(0) }} pg/mL</strong>
         </span>
-        <span>{{ t('未来最低谷值:') }}</span>
+        <span>{{ t('chart.trough') }}</span>
         <span class="font-bold text-slate-800 dark:text-slate-200">{{ futurePlanning.minFutureE2.toFixed(1) }} pg/mL</span>
         <span class="text-[10px] text-slate-400">({{ futurePlanning.minFutureFormatted }})</span>
       </div>
@@ -1205,31 +1205,31 @@ onUnmounted(() => {
     <!-- Active Window Stats Bar -->
     <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
       <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('E2 平均浓度 (C_avg)') }}</div>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.e2Average') }}</div>
         <div class="text-sm sm:text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5">
           {{ windowStats.e2Avg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
         </div>
       </div>
       <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('E2 峰谷 (Max / Min)') }}</div>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.e2Extremes') }}</div>
         <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
           {{ windowStats.e2Max.toFixed(0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.e2Min.toFixed(0) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
         </div>
       </div>
       <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('CPA 平均浓度 (C_avg)') }}</div>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.cpaAverage') }}</div>
         <div class="text-sm sm:text-base font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
           {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
         </div>
       </div>
       <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('CPA 峰谷 (Max / Min)') }}</div>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.cpaExtremes') }}</div>
         <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
           {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
         </div>
       </div>
       <div class="col-span-2 sm:col-span-1">
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('dC/dt 极值 (↑ / ↓)') }}</div>
+        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.rateExtremes') }}</div>
         <div class="text-sm sm:text-base font-bold text-cyan-600 dark:text-cyan-400 mt-0.5 truncate">
           {{ windowStats.dcdtMax > 0 ? '+' : '' }}{{ windowStats.dcdtMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.dcdtMin.toFixed(1) }} <span class="text-[10px] font-normal text-slate-500">/h</span>
         </div>
@@ -1255,7 +1255,7 @@ onUnmounted(() => {
               <SlidersHorizontal class="w-4 h-4" />
             </div>
             <div>
-              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">{{ t('图表设置') }}</h3>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">{{ t('nav.chart') }}</h3>
             </div>
           </div>
           <button
@@ -1271,7 +1271,7 @@ onUnmounted(() => {
           <!-- 予測期間 -->
           <div class="space-y-2">
             <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Clock class="w-3.5 h-3.5 text-indigo-500" /> {{ t('预测期间') }}
+              <Clock class="w-3.5 h-3.5 text-indigo-500" /> {{ t('nav.forecast') }}
             </div>
             <div class="grid grid-cols-5 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl" role="radiogroup">
               <button
@@ -1291,7 +1291,7 @@ onUnmounted(() => {
           <!-- 表示項目 -->
           <div class="space-y-2">
             <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Layers class="w-3.5 h-3.5 text-pink-500" /> {{ t('显示项目') }}
+              <Layers class="w-3.5 h-3.5 text-pink-500" /> {{ t('nav.display') }}
             </div>
             <div class="rounded-xl border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
               <label
@@ -1310,13 +1310,13 @@ onUnmounted(() => {
 
           <!-- 目標範囲 -->
           <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 -mb-3">
-            <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-500" /> {{ t('目标浓度区间') }}
+            <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-500" /> {{ t('nav.target') }}
           </div>
           <!-- Toggle switch -->
           <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
             <div>
-              <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{{ t('启用图表目标区间指示') }}</div>
-              <div class="text-[11px] text-slate-500">{{ t('在曲线背景呈现半透明绿色范围与数值标线') }}</div>
+              <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{{ t('chart.enableTarget') }}</div>
+              <div class="text-[11px] text-slate-500">{{ t('chart.bandHint') }}</div>
             </div>
             <label class="relative inline-flex items-center cursor-pointer">
               <input type="checkbox" v-model="showTargetRange" class="sr-only peer" />
@@ -1326,7 +1326,7 @@ onUnmounted(() => {
 
           <!-- Presets -->
           <div class="space-y-2">
-            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">{{ t('参考标准预设方案') }}</label>
+            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">{{ t('chart.presets') }}</label>
             
             <label
               class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
@@ -1338,7 +1338,7 @@ onUnmounted(() => {
                 <input type="radio" value="100-200" v-model="targetRangeMode" class="text-emerald-600" />
                 <div>
                   <div class="text-xs font-bold">100 ~ 200 pg/mL</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('WPATH / 美国内分泌学会 / 国际跨性别诊疗推荐标准') }}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.standardHint') }}</div>
                 </div>
               </div>
             </label>
@@ -1353,7 +1353,7 @@ onUnmounted(() => {
                 <input type="radio" value="50-150" v-model="targetRangeMode" class="text-emerald-600" />
                 <div>
                   <div class="text-xs font-bold">50 ~ 150 pg/mL</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('保守起始 / 维持期 / 术后低剂量平稳维持') }}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.conservativeHint') }}</div>
                 </div>
               </div>
             </label>
@@ -1368,7 +1368,7 @@ onUnmounted(() => {
                 <input type="radio" value="200-300" v-model="targetRangeMode" class="text-emerald-600" />
                 <div>
                   <div class="text-xs font-bold">200 ~ 300 pg/mL</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('单药高雌疗法 (Estrogen Monotherapy，强力抑制促性腺)') }}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.monoHint') }}</div>
                 </div>
               </div>
             </label>
@@ -1382,8 +1382,8 @@ onUnmounted(() => {
               <div class="flex items-center gap-2.5">
                 <input type="radio" value="custom" v-model="targetRangeMode" class="text-emerald-600" />
                 <div>
-                  <div class="text-xs font-bold">{{ t('自定义个性化区间') }}</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('手动指定适合您个人体质的目标下限与上限') }}</div>
+                  <div class="text-xs font-bold">{{ t('chart.custom') }}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.customHint') }}</div>
                 </div>
               </div>
             </label>
@@ -1393,7 +1393,7 @@ onUnmounted(() => {
           <div v-if="targetRangeMode === 'custom'" class="space-y-1.5">
             <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center gap-3">
               <div class="flex-1">
-                <span class="text-[11px] font-semibold text-slate-500 block mb-1">{{ t('目标下限 (Min)') }}</span>
+                <span class="text-[11px] font-semibold text-slate-500 block mb-1">{{ t('chart.min') }}</span>
                 <div class="relative">
                   <input
                     type="number"
@@ -1406,7 +1406,7 @@ onUnmounted(() => {
               </div>
               <span class="text-slate-400 pt-5">~</span>
               <div class="flex-1">
-                <span class="text-[11px] font-semibold text-slate-500 block mb-1">{{ t('目标上限 (Max)') }}</span>
+                <span class="text-[11px] font-semibold text-slate-500 block mb-1">{{ t('chart.max') }}</span>
                 <div class="relative">
                   <input
                     type="number"
@@ -1419,7 +1419,7 @@ onUnmounted(() => {
               </div>
             </div>
             <p v-if="(Number(customMin) || 0) >= (Number(customMax) || 0)" class="text-[11px] text-amber-600 dark:text-amber-400">
-              {{ t('提示：目标下限应小于上限，应用时已自动按大小排序。') }}
+              {{ t('chart.orderHint') }}
             </p>
           </div>
         </div>
@@ -1430,7 +1430,7 @@ onUnmounted(() => {
             @click="isSettingsOpen = false"
             class="w-full py-2.5 bg-pink-600 hover:bg-pink-700 active:bg-pink-800 text-white font-semibold text-xs sm:text-sm rounded-xl shadow transition-all flex items-center justify-center gap-1.5"
           >
-            <Check class="w-4 h-4" /> {{ t('完成') }}
+            <Check class="w-4 h-4" /> {{ t('nav.done') }}
           </button>
         </div>
       </div>

@@ -48,43 +48,43 @@ export function parseDateTimeLocalInput(str: string): number {
 
 export const ROUTE_LABELS: Record<string, { label: string; color: string; badgeClass: string }> = {
   sublingual: {
-    get label() { return t('舌下含服'); },
+    get label() { return t('misc.sublingual'); },
     color: '#ec4899', // pink-500
     badgeClass: 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300 border-pink-200 dark:border-pink-800',
   },
   oral: {
-    get label() { return t('口服吞服'); },
+    get label() { return t('misc.oral'); },
     color: '#f59e0b', // amber-500
     badgeClass: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-800',
   },
   patchApply: {
-    get label() { return t('贴剂贴上'); },
+    get label() { return t('misc.applyPatch'); },
     color: '#06b6d4', // cyan-500
     badgeClass: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800',
   },
   patchRemove: {
-    get label() { return t('贴剂撕下'); },
+    get label() { return t('misc.removePatch'); },
     color: '#64748b', // slate-500
     badgeClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
   },
   gel: {
-    get label() { return t('经皮凝胶'); },
+    get label() { return t('misc.gel'); },
     color: '#10b981', // emerald-500
     badgeClass: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
   },
   injection: {
-    get label() { return t('肌注/皮下'); },
+    get label() { return t('misc.injection'); },
     color: '#8b5cf6', // violet-500
     badgeClass: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 border-violet-200 dark:border-violet-800',
   },
 };
 
 export const ESTER_LABELS: Record<string, { name: string; full: string; defaultDose: number; unit: string }> = {
-  E2: { name: 'E2', get full() { return t('17β-雌二醇 (Estradiol)'); }, defaultDose: 2.0, unit: 'mg' },
-  EV: { name: 'EV', get full() { return t('戊酸雌二醇 (Progynova /补佳乐)'); }, defaultDose: 1.0, unit: 'mg' },
-  EB: { name: 'EB', get full() { return t('苯甲酸雌二醇 (Benzoate)'); }, defaultDose: 2.0, unit: 'mg' },
-  EC: { name: 'EC', get full() { return t('环戊丙酸雌二醇 (Cypionate)'); }, defaultDose: 5.0, unit: 'mg' },
-  EN: { name: 'EN', get full() { return t('庚酸雌二醇 (Enanthate)'); }, defaultDose: 5.0, unit: 'mg' },
-  EU: { name: 'EU', get full() { return t('十一酸雌二醇 (Undecylate)'); }, defaultDose: 40.0, unit: 'mg' },
-  CPA: { name: 'CPA', get full() { return t('醋酸环丙孕酮 (Androcur /色普龙)'); }, defaultDose: 12.5, unit: 'mg' },
+  E2: { name: 'E2', get full() { return t('misc.e2'); }, defaultDose: 2.0, unit: 'mg' },
+  EV: { name: 'EV', get full() { return t('misc.ev'); }, defaultDose: 1.0, unit: 'mg' },
+  EB: { name: 'EB', get full() { return t('misc.eb'); }, defaultDose: 2.0, unit: 'mg' },
+  EC: { name: 'EC', get full() { return t('misc.ec'); }, defaultDose: 5.0, unit: 'mg' },
+  EN: { name: 'EN', get full() { return t('misc.een'); }, defaultDose: 5.0, unit: 'mg' },
+  EU: { name: 'EU', get full() { return t('misc.eu'); }, defaultDose: 40.0, unit: 'mg' },
+  CPA: { name: 'CPA', get full() { return t('misc.cpa'); }, defaultDose: 12.5, unit: 'mg' },
 };

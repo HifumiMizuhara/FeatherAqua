@@ -1,23 +1,17 @@
-import { ref, computed } from 'vue';
-import chart from './ja/chart';
-import events from './ja/events';
-import metrics from './ja/metrics';
-import misc from './ja/misc';
-import lab from './ja/lab';
-import nav from './ja/nav';
+import { ref } from 'vue';
+import { createI18n } from 'vue-i18n';
+import ja from './ja';
+import zh from './zh';
 
-/**
- * 軽量 i18n。キーは中国語(原文)そのもの。
- * - zh: キーをそのまま表示
- * - ja: ja/*.ts の辞書を引く(未訳は中国語にフォールバック)
- * プレースホルダは {name} 形式: t('上次服药: {n}天前', { n: 3 })
- */
+type Messages = typeof ja;
+export type MessageKey = {
+  [Group in keyof Messages]: `${Group}.${keyof Messages[Group] & string}`
+}[keyof Messages];
+
 export type Locale = 'zh' | 'ja';
 export type LocalePref = 'auto' | Locale;
 
 const PREF_KEY = 'featheraqua_locale_pref';
-
-const JA: Record<string, string> = { ...chart, ...events, ...metrics, ...misc, ...lab, ...nav };
 
 function detectLocale(): Locale {
   const langs =
@@ -45,27 +39,27 @@ function loadPref(): LocalePref {
 }
 
 export const localePref = ref<LocalePref>(loadPref());
-export const locale = computed<Locale>(() =>
-  localePref.value === 'auto' ? detectLocale() : localePref.value
-);
+
+function resolveLocale(pref: LocalePref): Locale {
+  return pref === 'auto' ? detectLocale() : pref;
+}
+
+export const i18n = createI18n({
+  legacy: false,
+  locale: resolveLocale(localePref.value),
+  fallbackLocale: 'ja',
+  messages: { ja, zh } satisfies Record<Locale, Messages>,
+});
+
+export const { locale } = i18n.global;
+export const t: (key: MessageKey, params?: Record<string, string | number>) => string = i18n.global.t;
 
 export function setLocalePref(p: LocalePref) {
   localePref.value = p;
+  locale.value = resolveLocale(p);
   try {
     localStorage.setItem(PREF_KEY, p);
   } catch {
     /* ignore */
   }
-  document.documentElement.lang = locale.value;
 }
-
-export function t(key: string, params?: Record<string, string | number>): string {
-  let s = locale.value === 'ja' ? JA[key] ?? key : key;
-  if (params) {
-    s = s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m));
-  }
-  return s;
-}
-
-/** date-fns 等に渡す BCP47 タグ */
-export const localeTag = computed(() => (locale.value === 'ja' ? 'ja-JP' : 'zh-CN'));

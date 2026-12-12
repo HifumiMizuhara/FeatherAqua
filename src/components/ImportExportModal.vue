@@ -83,7 +83,7 @@ function readFile(file: File) {
       pastedJsonText.value = content;
       processImport(content);
     } catch (err: any) {
-      importError.value = t('解析失败: {msg}', { msg: err.message || t('无效的JSON') });
+      importError.value = t('misc.parseError', { msg: err.message || t('misc.invalidJson') });
     }
   };
   reader.readAsText(file);
@@ -93,14 +93,14 @@ function processImport(rawText?: string) {
   importError.value = '';
   const text = rawText || pastedJsonText.value;
   if (!text.trim()) {
-    importError.value = t('请选择文件或粘贴JSON文本');
+    importError.value = t('misc.missingInput');
     return;
   }
 
   try {
     const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object') {
-      throw new Error(t('导入内容必须为有效的JSON对象'));
+      throw new Error(t('misc.invalidObject'));
     }
 
     let sourceData = parsed;
@@ -109,7 +109,7 @@ function processImport(rawText?: string) {
     }
 
     if (!Array.isArray(sourceData.events)) {
-      throw new Error(t('JSON必须包含"events"数组'));
+      throw new Error(t('misc.missingEvents'));
     }
 
     // Preserve all metadata while replacing/updating events
@@ -137,7 +137,7 @@ function processImport(rawText?: string) {
     emit('import', packageToSave);
     emit('close');
   } catch (err: any) {
-    importError.value = t('导入错误: {msg}', { msg: err.message });
+    importError.value = t('misc.importError', { msg: err.message });
   }
 }
 
@@ -214,7 +214,7 @@ async function copyToClipboard() {
                   ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
               >
-                {{ t('导入 (JSON)') }}
+                {{ t('misc.import') }}
               </button>
               <button
                 @click="activeTab = 'export'"
@@ -223,7 +223,7 @@ async function copyToClipboard() {
                   ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm' 
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
               >
-                {{ t('导出 (JSON)') }}
+                {{ t('misc.export') }}
               </button>
             </div>
           </div>
@@ -257,17 +257,17 @@ async function copyToClipboard() {
           >
             <Upload class="w-6 h-6 sm:w-8 sm:h-8 text-pink-500 mb-1.5" />
             <p class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200">
-              {{ t('点击选择或拖拽本地 JSON 文件') }}
+              {{ t('misc.drop') }}
             </p>
             <span class="mt-2 px-3 py-1 text-xs font-medium rounded-lg bg-pink-50 text-pink-600 dark:bg-pink-950/50 dark:text-pink-300 border border-pink-200 dark:border-pink-800">
-              {{ t('浏览手机/电脑文件') }}
+              {{ t('misc.browse') }}
             </span>
           </label>
 
           <!-- Or Paste Raw JSON -->
           <div>
             <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {{ t('或直接粘贴 JSON 文本：') }}
+              {{ t('misc.paste') }}
             </label>
             <textarea
               v-model="pastedJsonText"
@@ -290,7 +290,7 @@ async function copyToClipboard() {
               @click="loadDefaultExample"
               class="flex items-center gap-1.5 text-xs font-medium text-pink-600 dark:text-pink-400 hover:underline"
             >
-              <RotateCcw class="w-3.5 h-3.5" /> {{ t('载入系统内置示例数据') }}
+              <RotateCcw class="w-3.5 h-3.5" /> {{ t('misc.demo') }}
             </button>
           </div>
         </div>
@@ -300,7 +300,7 @@ async function copyToClipboard() {
           <div>
             <div class="flex items-center justify-between mb-1">
               <label class="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                {{ t('导出的 JSON 数据 (包含 {n} 条用药事件、{m} 条验血记录):', { n: currentPackage.events.length, m: (currentPackage.labResults ?? []).length }) }}
+                {{ t('misc.exportSummary', { n: currentPackage.events.length, m: (currentPackage.labResults ?? []).length }) }}
               </label>
               <button
                 @click="copyToClipboard"
@@ -308,7 +308,7 @@ async function copyToClipboard() {
               >
                 <CheckCircle v-if="copySuccess" class="w-3.5 h-3.5 text-emerald-500" />
                 <Copy v-else class="w-3.5 h-3.5" />
-                <span>{{ copySuccess ? t('已复制!') : t('复制内容') }}</span>
+                <span>{{ copySuccess ? t('misc.copied') : t('misc.copy') }}</span>
               </button>
             </div>
             <textarea
@@ -321,7 +321,7 @@ async function copyToClipboard() {
 
           <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 sm:p-3 rounded-xl">
             <CheckCircle class="w-4 h-4 text-emerald-500 flex-shrink-0" />
-            <span>{{ t('导出的文件与 Featherline 完全兼容，可用于跨设备同步。') }}</span>
+            <span>{{ t('misc.compatibility') }}</span>
           </div>
         </div>
 
@@ -332,7 +332,7 @@ async function copyToClipboard() {
             @click="emit('close')"
             class="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
-            {{ t('关闭') }}
+            {{ t('misc.close') }}
           </button>
           <button
             v-if="activeTab === 'import'"
@@ -340,7 +340,7 @@ async function copyToClipboard() {
             @click="processImport()"
             class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
           >
-            <Upload class="w-4 h-4" /> {{ t('确认导入') }}
+            <Upload class="w-4 h-4" /> {{ t('misc.confirm') }}
           </button>
           <button
             v-if="activeTab === 'export'"
@@ -348,7 +348,7 @@ async function copyToClipboard() {
             @click="downloadJsonFile"
             class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
           >
-            <Download class="w-4 h-4" /> {{ t('下载 .json') }}
+            <Download class="w-4 h-4" /> {{ t('misc.download') }}
           </button>
         </div>
       </div>
