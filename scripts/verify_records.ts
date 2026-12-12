@@ -17,7 +17,7 @@ assert.equal(actual.data, undefined);
 assert.equal(actual.events[0].timeH, dose.timeH);
 assert.deepEqual(actual.labResults, [lab]);
 assert.equal(parse({ events: [{ ...dose, route: 'sl' }] }).events[0].route, 'sublingual');
-for (const field of Object.keys(dose)) {
+for (const field of Object.keys(dose).filter(k => k !== 'id')) {
   assert.throws(() => parse({ events: [{ ...dose, [field]: undefined }] }), new RegExp(field));
 }
 for (const invalid of [{ weightKG: 0 }, { timeH: 'NaN' }, { timeH: 1e30 }, { doseMG: -1 },
@@ -28,6 +28,39 @@ assert.throws(() => parse({ events: [dose, dose], labResults: [lab, lab] }), /ev
 assert.throws(() => parse({ events: [], labResults: [{ ...lab, unit: 'other' }] }), /unit/);
 assert.throws(() => parse({ events: [], labResults: {} }), /labResults/);
 assert.throws(() => parse({ events: [], schemaVersion: 2 }), /schemaVersion/);
+
+// Synthetic old exporter formats, independent of personal backups.
+const legacy = JSON.stringify({
+  schemaVersion: '1', format: 'Transmtf-HRT-Tracker',
+  dose_events: [
+    { route: 'patch_on', ester: 'ev', id: 8, time_h: 24, weightKg: 65,
+      extras: { releaseRateUgPerDay: '25', patchInstanceId: 8, custom: 'keep' } },
+    { route: 'patch_off', ester: 'EV', timestampMs: 48 * 3600000, weight_kg: 65,
+      extras: { patchRemovalFor: 8 } },
+  ],
+  lab_results: [{ time_h: 50, conc_value: '75', unit: ' pg / mL ' }],
+  settings: { calibration: { enabled: 'false', mode: 'Causal', model: 'OU_Kalman' } },
+});
+const changes: string[] = [];
+const recovered = parsePackage('\uFEFF' + legacy, changes);
+assert.ok(changes.includes('events[0].ester'));
+assert.equal(recovered.events[0].legacyEster, 'ev');
+assert.equal(recovered.events[0].extras?.custom, 'keep');
+assert.equal(recovered.events[0].extras?.releaseRateUGPerDay, 25);
+assert.equal(recovered.events[1].timeH, 48);
+assert.equal(recovered.events[1].extras?.patchRemovalFor, '8');
+assert.equal(recovered.events[1].doseMG, 0);
+assert.ok(recovered.events.every(e => e.ester === 'E2' && e.id));
+assert.equal(recovered.labResults?.[0].unit, 'pg/ml');
+assert.equal(recovered.settings?.calibration.enabled, false);
+const again: string[] = [];
+assert.deepEqual(parsePackage(JSON.stringify(recovered), again), recovered);
+assert.deepEqual(again, []);
+assert.equal(parse([dose]).events.length, 1);
+assert.throws(() => parse({ events: [{ ...dose, route: 'patchApply' }] }), /ester/);
+assert.throws(() => parse({ events: [{ ...dose, route: 'gel' }] }), /ester/);
+assert.throws(() => parse({ events: [{ ...dose, route: 'patchApply', ester: 'CPA', extras: { releaseRateUGPerDay: 25 } }] }), /ester/);
+assert.throws(() => parse({ events: [dose, { ...dose, id: 'bad', weightKG: undefined }] }), /weightKG/);
 
 let stored = JSON.stringify(actual);
 let writes = 0;
@@ -60,6 +93,17 @@ broken.current.value = actual;
 assert.equal(broken.status.value, 'loadFailed');
 assert.equal(broken.unreadable, stored);
 assert.equal(stored, 'broken');
+broken.importRecords(actual);
+assert.equal(broken.status.value, 'saved');
+assert.deepEqual(JSON.parse(stored), actual);
+stored = legacy;
+const migrated = useRecords(storage);
+assert.equal(stored, legacy);
+assert.deepEqual(migrated.current.value, recovered);
+assert.ok(migrated.repairs.value.length);
+migrated.current.value = { ...migrated.current.value };
+assert.deepEqual(JSON.parse(stored), recovered);
+assert.equal(migrated.repairs.value.length, 0);
 assert.equal(useRecords(() => { throw Error('denied'); }).status.value, 'loadFailed');
 
 const sim = new PkSimulator([dose]);

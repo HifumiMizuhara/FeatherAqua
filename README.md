@@ -31,6 +31,7 @@ This is one person's iteration, not a clinical validation. See the disclaimer be
 
 Clearing your browser's site data deletes your records, so export a JSON backup from time to time.
 
+- On startup and import, the app normalizes legacy field names, numeric IDs, route and unit spelling, and old patch labels. Legacy EV labels on rate-based patches and removals are retained in `legacyEster` when converted to E2. The app lists changed fields and leaves browser storage untouched until the next save. Records with ambiguous doses, dates, weights or conflicting IDs still require correction. No rows are skipped.
 - Selecting a file opens a preview. For pasted JSON, click the preview button. Check the current and incoming counts before confirming replacement. The importer reports invalid fields with zero-based array indices and rejects the entire import if validation fails.
 - Demo mode keeps a separate, temporary copy of the sample records. Leaving the demo or reloading discards demo edits. Imports and exports in demo mode apply only to the demo.
 - If saving fails, retry or export before leaving. If existing records cannot be read, automatic saving pauses to protect the original. Download the original data if available and export any new changes separately.

@@ -1,3 +1,4 @@
+import { repairPackage } from './repairPackage';
 import { template } from './doseEntry';
 import type { FullHRTJson, DoseEvent, LabResult } from '../types';
 import { ROUTE_ALLOWED_ESTERS } from '../types/routes';
@@ -68,14 +69,19 @@ function dose(value: unknown, path: string, seen: Set<string>): DoseEvent {
   return { ...e, id, route, ester, timeH, doseMG, weightKG, extras };
 }
 
-export function parsePackage(text: string): FullHRTJson {
+export function parsePackage(text: string, repairs: string[] = []): FullHRTJson {
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { throw Error('JSON'); }
+  try { parsed = JSON.parse(text.trim()); } catch { throw Error('JSON'); }
+  if (Array.isArray(parsed) && parsed.length > 0) {
+    parsed = { events: parsed };
+    repairs.push('events');
+  }
   const root = object(parsed, 'JSON');
   // Flatten wrapped backups without keeping a second, stale copy of the records.
   const { data: nested, ...metadata } = root;
   const data = root.events === undefined && nested !== undefined
     ? { ...metadata, ...object(nested, 'data') } : root;
+  repairPackage(data, repairs);
   if (data.format !== undefined && data.format !== 'transmtf-hrt-tracker') throw Error('format');
   if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw Error('schemaVersion');
   if (!Array.isArray(data.events)) throw Error('events');

@@ -17,6 +17,7 @@ import {
 const props = defineProps<{
   isOpen: boolean;
   demo: boolean;
+  recovering: boolean;
   currentPackage: FullHRTJson;
   initialTab?: 'import' | 'export';
 }>();
@@ -79,11 +80,14 @@ function handleFileInput(e: Event) {
 }
 
 const preview = shallowRef<FullHRTJson | null>(null);
+const repairs = shallowRef<string[]>([]);
+const replacement = computed(() => t(props.demo ? 'misc.replaceDemo' : props.recovering ? 'misc.replaceBroken' : 'misc.replace'));
 let readId = 0;
 
 function resetPreview() {
   readId++;
   preview.value = null;
+  repairs.value = [];
   importError.value = '';
 }
 
@@ -108,7 +112,7 @@ function preparePreview() {
     return;
   }
   try {
-    preview.value = parsePackage(pastedJsonText.value);
+    preview.value = parsePackage(pastedJsonText.value, repairs.value);
   } catch (err) {
     importError.value = t('misc.invalidFields', { msg: (err as Error).message });
   }
@@ -116,7 +120,7 @@ function preparePreview() {
 
 function processImport() {
   if (!preview.value) return preparePreview();
-  if (!confirm(t(props.demo ? 'misc.replaceDemo' : 'misc.replace'))) return;
+  if (!confirm(replacement.value)) return;
   emit('import', preview.value);
   emit('close');
 }
@@ -262,7 +266,11 @@ async function copyToClipboard() {
           <div v-if="preview" role="status" class="rounded-xl p-3 text-sm bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
             <p>{{ t('misc.before') }} {{ t('nav.summary', { n: currentPackage.events.length, m: currentPackage.labResults?.length ?? 0 }) }}</p>
             <p>{{ t('misc.after') }} {{ t('nav.summary', { n: preview.events.length, m: preview.labResults?.length ?? 0 }) }}</p>
-            <p class="mt-1 font-semibold">{{ t(demo ? 'misc.replaceDemo' : 'misc.replace') }}</p>
+            <details v-if="repairs.length" class="my-2">
+              <summary class="cursor-pointer">{{ t('misc.repairedPreview', { n: repairs.length }) }}</summary>
+              <pre class="max-h-32 overflow-auto text-xs">{{ repairs.join('\n') }}</pre>
+            </details>
+            <p class="mt-1 font-semibold">{{ replacement }}</p>
           </div>
 
           <div v-if="importError" class="flex items-center gap-2 p-3 text-xs text-red-600 bg-red-50 dark:bg-red-950/40 rounded-xl border border-red-200 dark:border-red-900">

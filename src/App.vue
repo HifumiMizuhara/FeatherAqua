@@ -36,7 +36,7 @@ function applyTheme() {
   try { localStorage.setItem(THEME_KEY, String(isDark.value)); } catch { /* session only */ }
 }
 
-const { current: hrtPackage, demo, status, save, unreadable } = useRecords();
+const { current: hrtPackage, demo, status, save, unreadable, repairs, loadError, importRecords } = useRecords();
 const labs = computed<LabResult[]>(() => hrtPackage.value.labResults ?? []);
 const calibration = computed<CalibrationSettings>(() => readCalibrationSettings(hrtPackage.value.settings));
 const simulator = computed(() => createSimulator(hrtPackage.value.events, labs.value, calibration.value));
@@ -216,7 +216,7 @@ function handleLoadExample() {
 }
 
 function handleImportPackage(pkg: FullHRTJson) {
-  hrtPackage.value = pkg;
+  importRecords(pkg);
   selectTab('home');
 }
 </script>
@@ -241,9 +241,16 @@ function handleImportPackage(pkg: FullHRTJson) {
            class="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-red-100 p-3 text-sm text-red-950">
         {{ t(status === 'unsaved' ? 'misc.unsaved' : 'misc.loadFailed') }}
         <button v-if="status === 'unsaved'" class="underline" @click="save()">{{ t('misc.retry') }}</button>
+        <pre v-if="loadError" class="w-full max-h-24 overflow-auto text-xs">{{ loadError }}</pre>
+        <button v-if="loadError" class="underline" @click="openImportExport('import')">{{ t('nav.import') }}</button>
         <button v-if="unreadable !== null" class="underline" @click="downloadOriginal">{{ t('misc.original') }}</button>
         <button class="underline" @click="openImportExport('export')">{{ t('nav.export') }}</button>
       </div>
+      <details v-else-if="repairs.length" class="mb-3 rounded-xl bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">
+        <summary class="cursor-pointer">{{ t('misc.recovered', { n: repairs.length }) }}</summary>
+        <pre class="my-2 max-h-32 overflow-auto text-xs">{{ repairs.join('\n') }}</pre>
+        <button class="underline" @click="openImportExport('export')">{{ t('nav.export') }}</button>
+      </details>
       <p v-else-if="status === 'saved'" role="status" class="mb-2 text-right text-xs text-slate-500 dark:text-slate-400">{{ t('misc.saved') }}</p>
       <!-- ホーム: 現在値 + グラフ。グラフは v-show で保持し、タブ切替で再描画コストを払わない -->
       <div v-show="activeTab === 'home'" class="space-y-4 sm:space-y-5">
@@ -314,6 +321,7 @@ function handleImportPackage(pkg: FullHRTJson) {
       :is-open="isImportExportOpen"
       :initial-tab="importExportTab"
       :current-package="hrtPackage"
+      :recovering="!demo && !!loadError"
       :demo="!!demo"
       @load-example="handleLoadExample"
       @close="isImportExportOpen = false"

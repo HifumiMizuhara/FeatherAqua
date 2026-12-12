@@ -1,4 +1,7 @@
 export default {
+  recovered: "已自动修复并读取旧格式数据（{n} 项）。下次保存时写入修正。",
+  repairedPreview: "查看已自动修复的字段（{n} 项）",
+  replaceBroken: "将用此内容覆盖无法读取的原始数据并恢复自动保存。是否已下载原始数据并确认继续？",
   preview: "预览内容",
   before: "当前",
   after: "导入后",
