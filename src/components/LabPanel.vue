@@ -2,9 +2,10 @@
 import { ref, computed } from 'vue';
 import { FlaskConical, Plus, Trash2, Cpu, Waves, Sparkles } from 'lucide-vue-next';
 import { t, type MessageKey } from '../i18n';
-import { createSimulator, type CalibrationSettings } from '../pk/factory';
+import type { PkSimulator } from '../pk/pk_model';
 import { convertToPgMl, CALIBRATION_MODELS, type CalibrationModel, type LabRole } from '../pk/calibration';
-import type { DoseEvent, LabResult } from '../types';
+import type { CalibrationSettings } from '../pk/factory';
+import type { LabResult } from '../types';
 import {
   formatTimeH,
   formatDateTimeLocalInput,
@@ -12,7 +13,7 @@ import {
 } from '../utils/formatters';
 
 const props = defineProps<{
-  events: DoseEvent[];
+  simulator: PkSimulator;
   labs: LabResult[];
   calibration: CalibrationSettings;
 }>();
@@ -53,11 +54,10 @@ function confirmDelete(id: string) {
   if (confirm(t('lab.confirmDelete'))) emit('delete', id);
 }
 
-const simulator = computed(() => createSimulator(props.events, props.labs, props.calibration));
 
 // 診断: 実測 vs モデル(校正前/校正後)
 const rows = computed(() => {
-  const sim = simulator.value;
+  const sim = props.simulator;
   const diag = new Map(sim.getCalibration()?.diagnostics.map((d) => [d.id, d]) ?? []);
   return [...props.labs]
     .sort((a, b) => b.timeH - a.timeH)
@@ -77,9 +77,9 @@ const rows = computed(() => {
     });
 });
 
-const nowFactor = computed(() => simulator.value.calibrationFactorAt(Date.now() / 3600000));
-const isActive = computed(() => props.calibration.enabled && simulator.value.getCalibration() !== null);
-const summary = computed(() => simulator.value.getCalibration()?.summary() ?? null);
+const nowFactor = computed(() => props.simulator.calibrationFactorAt(Date.now() / 3600000));
+const isActive = computed(() => props.calibration.enabled && props.simulator.getCalibration() !== null);
+const summary = computed(() => props.simulator.getCalibration()?.summary() ?? null);
 
 const MODEL_META: Record<CalibrationModel, { icon: any; label: string; desc: MessageKey }> = {
   ekf: {

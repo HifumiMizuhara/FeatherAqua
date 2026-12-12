@@ -31,9 +31,17 @@ This is one person's iteration, not a clinical validation. See the disclaimer be
 
 Clearing your browser's site data deletes your records, so export a JSON backup from time to time.
 
+- Selecting a file opens a preview. For pasted JSON, click the preview button. Check the current and incoming counts before confirming replacement. The importer reports invalid fields with zero-based array indices and rejects the entire import if validation fails.
+- Demo mode keeps a separate, temporary copy of the sample records. Leaving the demo or reloading discards demo edits. Imports and exports in demo mode apply only to the demo.
+- If saving fails, retry or export before leaving. If existing records cannot be read, automatic saving pauses to protect the original. Download the original data if available and export any new changes separately.
+- Window statistics use a separate sampling grid with extra points near doses and time-weighted averages. Peaks and troughs are numerical estimates.
+
 ---
 
 ## Features
+
+- **Dose entry**: reuse recent entries, copy a history row, or save one or more medications as a favorite in `settings.doseFavorites`. Favorites are stored immediately, including when the entry dialog is subsequently closed. They exclude timestamps, weight and patch IDs. New entries use the current local time and the last recorded weight. The dialog starts with the most recent non-removal dose, or the first preset when history is empty.
+- **Batch entry**: all rows share one timestamp and weight. A patch exchange creates separate removal and application records. Reusing a removal template requires selecting a patch. The same dose in the same minute triggers a confirmation. Undo is available for ten seconds after saving and rolls back the whole batch.
 
 - **Routes**: sublingual, oral, transdermal patch (multiple overlapping patches, targeted removal), transdermal gel (application-area scaling, scrotal-skin option), intramuscular/subcutaneous injection (EV, EC, EN, EU), and oral CPA.
 - **Chart**: E2 (pg/mL) on the left axis and CPA (ng/mL) on the right; 1d/7d/15d/30d/all views; per-route breakdown; dC/dt curve; target range band; "now" line; future projection for dose planning; PNG export.
@@ -66,6 +74,8 @@ npm run deploy:pages # build:fat + wrangler pages deploy (Cloudflare Pages)
 
 ## Verification
 
+Run `npm test` to check imports, storage, demo isolation, statistics, PK, calibration and translations. The PK checks invoke `python` on Windows and `python3` elsewhere. Set `PYTHON` to override the interpreter path.
+
 `pk_model.py` is the reference implementation and `src/pk/pk_model.ts` is its TypeScript port. This test checks that the two agree numerically (to about 1e-14) on single-dose cases for every route and on a real 90-event dataset:
 
 ```bash
@@ -75,7 +85,7 @@ npm run test:pk
 The calibration behaviour (every model × mode) has a smaller sanity check:
 
 ```bash
-npx tsx scripts/verify_calibration.ts
+npm run test:calibration
 ```
 
 Agreement between the Python and TypeScript versions shows the port is faithful. It does not show that the model predicts your blood levels.

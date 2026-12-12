@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PkSimulator } from '../src/pk/pk_model';
@@ -8,6 +8,11 @@ import { DoseEvent } from '../src/types';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+
+function runPython(script: string): string {
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  return execFileSync(python, ['-c', script], { cwd: rootDir, encoding: 'utf-8' });
+}
 
 console.log('===========================================================');
 console.log('  Pharmacokinetic (PK) Numerical Consistency Verification  ');
@@ -69,7 +74,7 @@ for label, t, kind in check_points:
 print(json.dumps(res))
 `;
 
-const pyRaw = execSync(`python3 -c '${pyScript}'`, { cwd: rootDir, encoding: 'utf-8' });
+const pyRaw = runPython(pyScript);
 const pyBenchmarks: { label: string; t: number; kind: string; val: number }[] = JSON.parse(pyRaw.trim());
 
 let allPassed = true;
@@ -101,7 +106,7 @@ print(json.dumps({
     "injection": bd["injection_pg_ml"]
 }))
 `;
-const pyExRaw = execSync(`python3 -c '${pyExScript.replace(/'/g, "\\'")}'`, { cwd: rootDir, encoding: 'utf-8' });
+const pyExRaw = runPython(pyExScript);
 const pyEx = JSON.parse(pyExRaw.trim());
 
 const tsSimEx = new PkSimulator(DEFAULT_HRT_DATA.events);

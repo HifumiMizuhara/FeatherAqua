@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { findPatchRemoval, normalizeRoute } from '../pk/pk_model';
-import { createSimulator, type CalibrationSettings } from '../pk/factory';
-import { DoseEvent, LabResult } from '../types';
+import type { PkSimulator } from '../pk/pk_model';
+import { DoseEvent } from '../types';
 import { t } from '../i18n';
 import { formatTimeH, timeHToDate } from '../utils/formatters';
 import { Activity, ShieldCheck, HeartPulse, Scale, Clock, Pill, TrendingUp, TrendingDown, Minus } from 'lucide-vue-next';
 
 const props = defineProps<{
-  events: DoseEvent[];
-  labs: LabResult[];
-  calibration: CalibrationSettings;
+  simulator: PkSimulator;
 }>();
 
 const nowMs = ref<number>(Date.now());
@@ -26,10 +24,9 @@ onUnmounted(() => {
   if (timer) clearInterval(timer);
 });
 
-const simulator = computed(() => createSimulator(props.events, props.labs, props.calibration));
 
 const latestE2Event = computed(() => {
-  const evs = simulator.value.events;
+  const evs = props.simulator.events;
   const currentNowH = nowMs.value / (3600 * 1000);
   let futureFallback: DoseEvent | null = null;
   for (let i = evs.length - 1; i >= 0; i--) {
@@ -42,7 +39,7 @@ const latestE2Event = computed(() => {
 });
 
 const latestCpaEvent = computed(() => {
-  const evs = simulator.value.events;
+  const evs = props.simulator.events;
   const currentNowH = nowMs.value / (3600 * 1000);
   let futureFallback: DoseEvent | null = null;
   for (let i = evs.length - 1; i >= 0; i--) {
@@ -73,7 +70,7 @@ function formatDiffText(ev: DoseEvent | null, currentNowH: number, emptyText: st
 // Real-time "NOW" concentration status
 const currentStatus = computed(() => {
   const currentNowH = nowMs.value / (3600 * 1000);
-  const sim = simulator.value;
+  const sim = props.simulator;
   const bd = sim.breakdownAt(currentNowH);
   const weight = sim.getWeight(currentNowH);
   const evs = sim.events;
@@ -99,7 +96,7 @@ const currentStatus = computed(() => {
 
 // Real-time rate of change dC/dt and forward trend/peak prediction
 const currentDcdtInfo = computed(() => {
-  const sim = simulator.value;
+  const sim = props.simulator;
   if (sim.events.length === 0) {
     return {
       value: 0,
@@ -191,7 +188,7 @@ const currentDcdtInfo = computed(() => {
 
         <!-- Real-time dC/dt Indicator Badge -->
         <div
-          v-if="events.length > 0"
+          v-if="simulator.events.length > 0"
           class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold border shrink-0 transition-colors"
           :class="[
             currentDcdtInfo.value > 0.1
@@ -274,7 +271,7 @@ const currentDcdtInfo = computed(() => {
         </div>
       </div>
       <div class="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-        <span class="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100">{{ events.length }}</span>
+        <span class="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100">{{ simulator.events.length }}</span>
         <span class="text-[10px] sm:text-xs font-normal text-slate-500">{{ t('metrics.eventUnit') }}</span>
       </div>
       <div class="mt-1 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">

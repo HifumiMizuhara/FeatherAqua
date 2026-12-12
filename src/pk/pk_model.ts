@@ -347,7 +347,7 @@ export function calcPatchAmount(
   }
 }
 
-export function isScrotalEvent(event: DoseEvent): boolean {
+export function isScrotalEvent(event: Pick<DoseEvent, 'extras'>): boolean {
   const site = event.extras?.gelSite ?? event.extras?.site;
   if (site == null) return false;
   if (typeof site === 'number' && site === 2) return true;

@@ -17,7 +17,7 @@ export default {
   importHint: "从文件或粘贴的文本恢复记录",
   export: "导出 JSON",
   exportHint: "备份当前记录，或在其他设备上使用",
-  demoHint: "用示例数据体验模拟效果（会覆盖当前记录）",
+  demoHint: "使用示例数据体验功能，保留个人记录",
   danger: "危险操作",
   clear: "清空全部数据",
   clearHint: "删除全部用药记录与验血记录，无法撤销。",

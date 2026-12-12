@@ -66,7 +66,7 @@ const emit = defineEmits<{
       <div class="flex items-center gap-1.5 shrink-0">
         <button
           @click="emit('openAddModal')"
-          class="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors whitespace-nowrap"
+          class="flex items-center gap-1 px-3 min-h-11 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors whitespace-nowrap"
         >
           <Plus class="w-4 h-4" />
           <span>{{ t('nav.record') }}</span>

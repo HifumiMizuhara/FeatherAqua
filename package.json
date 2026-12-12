@@ -7,9 +7,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc && vite build",
-    "build:fat": "vue-tsc && vite build && cp dist/index.html dist/featheraqua-app.html",
+    "build:fat": "vue-tsc && vite build && node -e \"require('node:fs').copyFileSync('dist/index.html','dist/featheraqua-app.html')\"",
     "deploy:pages": "npm run build:fat && wrangler pages deploy dist --project-name featheraqua-pk",
     "preview": "vite preview",
+    "test": "npm run test:entry && npm run test:records && npm run test:pk && npm run test:calibration && npm run test:i18n",
+    "test:entry": "tsx scripts/verify_entry.ts",
+    "test:records": "tsx scripts/verify_records.ts",
+    "test:calibration": "tsx scripts/verify_calibration.ts",
     "test:pk": "tsx scripts/verify_pk.ts",
     "test:i18n": "tsx scripts/verify_i18n.ts"
   },

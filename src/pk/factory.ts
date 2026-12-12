@@ -49,25 +49,13 @@ export function writeCalibrationSettings(
   };
 }
 
-// 同じ入力で何度も作られるため (グラフ・指標・採血パネル)、直近の結果を使い回す。
-// MIPD の因果タイムラインは採血数ぶんの MAP 推定を伴うため効果が大きい。
-let memo: {
-  events: DoseEvent[];
-  labs: LabResult[];
-  key: string;
-  sim: PkSimulator;
-} | null = null;
-
 /** 校正設定を反映した PkSimulator を作る */
 export function createSimulator(
   events: DoseEvent[],
   labs: LabResult[] = [],
   calib: CalibrationSettings = DEFAULT_CALIBRATION
 ): PkSimulator {
-  const key = `${calib.enabled}|${calib.model}|${calib.mode}`;
-  if (memo && memo.events === events && memo.labs === labs && memo.key === key) return memo.sim;
   const sim = new PkSimulator(events);
   if (calib.enabled && labs.length > 0) sim.setCalibration(labs, calib.mode, calib.model);
-  memo = { events, labs, key, sim };
   return sim;
 }

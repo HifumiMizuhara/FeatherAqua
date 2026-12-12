@@ -4,6 +4,7 @@ import { Upload, Download, Sparkles, Trash2, Info, Languages, SunMoon, Database,
 
 defineProps<{
   darkMode: boolean;
+  demo: boolean;
   eventCount: number;
   labCount: number;
 }>();
@@ -43,7 +44,7 @@ const segBtn = (on: boolean) =>
         {{ t('nav.summary', { n: eventCount, m: labCount }) }}
       </p>
       <p class="text-[11px] leading-relaxed text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 rounded-xl px-3 py-2">
-        {{ t('nav.storageHint') }}
+        {{ t(demo ? 'misc.demoMode' : 'nav.storageHint') }}
       </p>
 
       <div class="divide-y divide-slate-100 dark:divide-slate-800">

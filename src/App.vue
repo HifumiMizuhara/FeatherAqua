@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, onMounted } from 'vue';
 import { DoseEvent, FullHRTJson, LabResult } from './types';
-import { readCalibrationSettings, writeCalibrationSettings, type CalibrationSettings } from './pk/factory';
+import type { Entry } from './data/doseEntry';
+import { useRecords, emptyPackage } from './data/records';
+import { createSimulator, readCalibrationSettings, writeCalibrationSettings, type CalibrationSettings } from './pk/factory';
 import LabPanel from './components/LabPanel.vue';
 import { DEFAULT_HRT_DATA } from './data/defaultData';
 import Header from './components/Header.vue';
@@ -15,15 +17,7 @@ import { LineChart, Pill, FlaskConical, Settings2 } from 'lucide-vue-next';
 import type { TabDef } from './components/Header.vue';
 import { t, locale } from './i18n';
 
-const STORAGE_KEY = 'featheraqua_hrt_user_data_v2';
 const THEME_KEY = 'featheraqua_theme_dark';
-
-const EMPTY_HRT_PACKAGE: FullHRTJson = {
-  format: 'transmtf-hrt-tracker',
-  schemaVersion: 1,
-  events: [],
-  settings: {},
-};
 
 // Theme state
 const isDark = ref<boolean>(false);
@@ -39,25 +33,23 @@ function applyTheme() {
   } else {
     document.documentElement.classList.remove('dark');
   }
-  localStorage.setItem(THEME_KEY, isDark.value ? 'true' : 'false');
+  try { localStorage.setItem(THEME_KEY, String(isDark.value)); } catch { /* session only */ }
 }
 
-// Data state: default is EMPTY (never auto-load example.json to avoid confusing users)
-// Use shallowRef to avoid Vue deep Proxy tracking overhead across hundreds of DoseEvent objects
-const hrtPackage = shallowRef<FullHRTJson>(JSON.parse(JSON.stringify(EMPTY_HRT_PACKAGE)));
-
-// 採血結果と校正設定 (パッケージに保存され、JSON 入出力にも含まれる)
-const labs = computed<LabResult[]>(() =>
-  (Array.isArray(hrtPackage.value.labResults) ? hrtPackage.value.labResults : []).filter(
-    (l: any) =>
-      l &&
-      Number.isFinite(Number(l.timeH)) &&
-      Number(l.concValue) > 0 &&
-      (l.unit === 'pg/ml' || l.unit === 'pmol/l')
-  ).map((l: any) => ({ id: String(l.id), timeH: Number(l.timeH), concValue: Number(l.concValue), unit: l.unit }))
-);
-
+const { current: hrtPackage, demo, status, save, unreadable } = useRecords();
+const labs = computed<LabResult[]>(() => hrtPackage.value.labResults ?? []);
 const calibration = computed<CalibrationSettings>(() => readCalibrationSettings(hrtPackage.value.settings));
+const simulator = computed(() => createSimulator(hrtPackage.value.events, labs.value, calibration.value));
+
+function downloadOriginal() {
+  if (unreadable === null) return;
+  const url = URL.createObjectURL(new Blob([unreadable], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'featheraqua-recovery.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 function handleAddLab(lab: LabResult) {
   hrtPackage.value = {
@@ -114,7 +106,8 @@ const tabs = computed<TabDef[]>(() => [
 
 // Modals
 const isAddModalOpen = ref<boolean>(false);
-const editingEvent = ref<DoseEvent | null>(null);
+const copyingEvent = shallowRef<DoseEvent | null>(null);
+const editingEvent = shallowRef<DoseEvent | null>(null);
 const isImportExportOpen = ref<boolean>(false);
 const importExportTab = ref<'import' | 'export'>('import');
 
@@ -131,7 +124,8 @@ function setDark(v: boolean) {
 // Load from localStorage or empty
 onMounted(() => {
   // Theme init
-  const savedTheme = localStorage.getItem(THEME_KEY);
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem(THEME_KEY); } catch { /* session only */ }
   if (savedTheme !== null) {
     isDark.value = savedTheme === 'true';
   } else {
@@ -139,18 +133,6 @@ onMounted(() => {
   }
   applyTheme();
 
-  // Data init: only load user's explicitly saved data
-  try {
-    const savedData = localStorage.getItem(STORAGE_KEY);
-    if (savedData) {
-      const parsed = JSON.parse(savedData);
-      if (parsed && Array.isArray(parsed.events)) {
-        hrtPackage.value = parsed;
-      }
-    }
-  } catch (e) {
-    console.warn('Failed to load cached HRT data:', e);
-  }
 });
 
 // 言語に合わせて <html lang> とタイトルを更新
@@ -163,44 +145,55 @@ watch(
   { immediate: true }
 );
 
-// Watch and persist
-watch(
-  hrtPackage,
-  (val) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
-    } catch (e) {
-      console.warn('Failed to persist HRT data:', e);
-    }
-  }
-);
-
 // Event Handlers
 function handleOpenAdd() {
+  copyingEvent.value = null;
   editingEvent.value = null;
   isAddModalOpen.value = true;
 }
 
 function handleEditEvent(ev: DoseEvent) {
+  copyingEvent.value = null;
   editingEvent.value = ev;
   isAddModalOpen.value = true;
 }
 
-function handleSaveEvent(saved: DoseEvent) {
-  const events = [...hrtPackage.value.events];
-  const idx = events.findIndex(e => e.id === saved.id);
-  if (idx >= 0) {
-    events[idx] = saved;
-  } else {
-    events.push(saved);
-  }
-  events.sort((a, b) => a.timeH - b.timeH);
-  hrtPackage.value = {
-    ...hrtPackage.value,
-    events,
-  };
+function handleCopyEvent(ev: DoseEvent) {
+  handleOpenAdd();
+  copyingEvent.value = ev;
+}
+
+function updateFavorites(doseFavorites: Entry[][]) {
+  const data = hrtPackage.value;
+  hrtPackage.value = { ...data, settings: { ...data.settings, doseFavorites } };
+}
+
+const undo = shallowRef<{ before: DoseEvent[]; after: DoseEvent[]; message: string } | null>(null);
+let toastTimer: ReturnType<typeof setTimeout>;
+watch(() => hrtPackage.value.events, events => {
+  if (undo.value?.after !== events) undo.value = null;
+}, { flush: 'sync' });
+
+function handleSaveEvent(batch: DoseEvent[]) {
+  if (!isAddModalOpen.value) return;
+  const before = hrtPackage.value.events;
+  const after = [...before.filter(e => e.id !== editingEvent.value?.id), ...batch].sort((a, b) => a.timeH - b.timeH);
+  hrtPackage.value = { ...hrtPackage.value, events: after };
+  const message = demo.value ? 'entry.demoSaved'
+    : status.value !== 'saved' ? 'entry.temp'
+    : batch[0].timeH > Date.now() / 3600000 ? 'entry.planned'
+    : editingEvent.value ? 'entry.changed' : 'entry.saved';
+  undo.value = { before, after, message: t(message, { n: batch.length }) };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { undo.value = null; }, 10000);
   isAddModalOpen.value = false;
-  editingEvent.value = null;
+  editingEvent.value = copyingEvent.value = null;
+}
+
+function undoSave() {
+  if (undo.value?.after === hrtPackage.value.events) {
+    hrtPackage.value = { ...hrtPackage.value, events: undo.value.before };
+  }
 }
 
 function handleDeleteEvent(id: string) {
@@ -214,14 +207,11 @@ function handleDeleteEvent(id: string) {
 function handleClearAll() {
   // 投薬記録・採血記録をすべて消去 (言語/テーマ設定は別キーなので保持される)
   if (!confirm(t('nav.confirmClear'))) return;
-  hrtPackage.value = JSON.parse(JSON.stringify(EMPTY_HRT_PACKAGE));
+  hrtPackage.value = emptyPackage();
 }
 
 function handleLoadExample() {
-  if (hrtPackage.value.events.length > 0) {
-    if (!confirm(t('metrics.confirmDemo'))) return;
-  }
-  hrtPackage.value = JSON.parse(JSON.stringify(DEFAULT_HRT_DATA));
+  demo.value = JSON.parse(JSON.stringify(DEFAULT_HRT_DATA));
   selectTab('home');
 }
 
@@ -243,13 +233,24 @@ function handleImportPackage(pkg: FullHRTJson) {
     />
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
+      <div v-if="demo" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-100 p-3 text-sm text-amber-950">
+        {{ t('misc.demoMode') }}
+        <button class="font-bold underline" @click="demo = null">{{ t('misc.exitDemo') }}</button>
+      </div>
+      <div v-else-if="status === 'unsaved' || status === 'loadFailed'" role="alert"
+           class="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-red-100 p-3 text-sm text-red-950">
+        {{ t(status === 'unsaved' ? 'misc.unsaved' : 'misc.loadFailed') }}
+        <button v-if="status === 'unsaved'" class="underline" @click="save()">{{ t('misc.retry') }}</button>
+        <button v-if="unreadable !== null" class="underline" @click="downloadOriginal">{{ t('misc.original') }}</button>
+        <button class="underline" @click="openImportExport('export')">{{ t('nav.export') }}</button>
+      </div>
+      <p v-else-if="status === 'saved'" role="status" class="mb-2 text-right text-xs text-slate-500 dark:text-slate-400">{{ t('misc.saved') }}</p>
       <!-- ホーム: 現在値 + グラフ。グラフは v-show で保持し、タブ切替で再描画コストを払わない -->
       <div v-show="activeTab === 'home'" class="space-y-4 sm:space-y-5">
-        <MetricsCards :events="hrtPackage.events" :labs="labs" :calibration="calibration" />
+        <MetricsCards :simulator="simulator" />
         <PkChart
-          :events="hrtPackage.events"
+          :simulator="simulator"
           :labs="labs"
-          :calibration="calibration"
           :dark-mode="isDark"
           @open-add="handleOpenAdd"
           @open-import="openImportExport('import')"
@@ -262,13 +263,14 @@ function handleImportPackage(pkg: FullHRTJson) {
         :events="hrtPackage.events"
         @add="handleOpenAdd"
         @edit="handleEditEvent"
+        @copy="handleCopyEvent"
         @delete="handleDeleteEvent"
         @load-example="handleLoadExample"
       />
 
       <LabPanel
         v-if="activeTab === 'labs'"
-        :events="hrtPackage.events"
+        :simulator="simulator"
         :labs="labs"
         :calibration="calibration"
         @add="handleAddLab"
@@ -279,6 +281,7 @@ function handleImportPackage(pkg: FullHRTJson) {
       <SettingsPanel
         v-if="activeTab === 'settings'"
         :dark-mode="isDark"
+        :demo="!!demo"
         :event-count="hrtPackage.events.length"
         :lab-count="labs.length"
         @set-dark="setDark"
@@ -289,8 +292,18 @@ function handleImportPackage(pkg: FullHRTJson) {
       />
     </main>
 
+    <div v-if="undo" role="status" class="fixed z-40 bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 w-max max-w-[95vw] flex items-center gap-3 rounded-2xl px-4 py-2 text-sm bg-slate-900 text-white shadow-lg border border-slate-700">
+      {{ undo.message }}
+      <button class="font-bold text-pink-300 py-2 shrink-0" @click="undoSave">{{ t('entry.undo') }}</button>
+      <button class="p-2" :aria-label="t('entry.close')" @click="undo = null">×</button>
+    </div>
+
     <EventModal
-      :is-open="isAddModalOpen"
+      v-if="isAddModalOpen"
+      :copy-event="copyingEvent"
+      :favorites="hrtPackage.settings?.doseFavorites ?? []"
+      :storage-error="!demo && (status === 'unsaved' || status === 'loadFailed')"
+      @favorites="updateFavorites"
       :edit-event="editingEvent"
       :existing-events="hrtPackage.events"
       @close="isAddModalOpen = false"
@@ -301,6 +314,8 @@ function handleImportPackage(pkg: FullHRTJson) {
       :is-open="isImportExportOpen"
       :initial-tab="importExportTab"
       :current-package="hrtPackage"
+      :demo="!!demo"
+      @load-example="handleLoadExample"
       @close="isImportExportOpen = false"
       @import="handleImportPackage"
     />

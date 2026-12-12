@@ -34,7 +34,6 @@ export default {
   title: "FeatherAqua HRT PK Simulator - 跨性别女性HRT血药浓度模拟",
   confirmDelete: "确定要删除这条用药记录吗？",
   confirmClear: "确定要清空当前的全部用药记录吗？此操作无法撤销。",
-  confirmDemo: "当前已有用药记录，载入示例数据将覆盖现有记录，确定继续吗？",
   sources: "科学来源与药代动力学计算模型校准说明",
   modelDetails: "本模型基于现代高精度液相色谱-串联质谱 (LC-MS/MS) 临床文献校准。舌下含服采用双路径 Bateman 房室模型（Doll et al. 2022, Cirrincione et al. 2021）；口服途径拟合肝脏首过代谢及硫酸雌酮迟滞储库（Kuhnz et al. 1993）；透皮贴剂支持零级恒定释放模型（Hisamitsu Estrana 标定）；肌注/皮下注射基于两相迟滞水解动力学（Oriowo 1980, Schiavon 1988）；醋酸环丙孕酮 (CPA) 采用 38 小时终末消除半衰期模型。",
   calibrationDetails: "验血校准采用 Ornstein–Uhlenbeck 卡尔曼滤波（参考 Transmtf-HRT-Tracker）。",

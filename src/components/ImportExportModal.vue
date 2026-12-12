@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue';
-import { DoseEvent, FullHRTJson } from '../types';
-import { DEFAULT_HRT_DATA } from '../data/defaultData';
+import { ref, shallowRef, computed, watch, onUnmounted } from 'vue';
+import type { FullHRTJson } from '../types';
+import { parsePackage } from '../data/parsePackage';
 import { t } from '../i18n';
 import {
   X,
@@ -16,11 +16,13 @@ import {
 
 const props = defineProps<{
   isOpen: boolean;
+  demo: boolean;
   currentPackage: FullHRTJson;
   initialTab?: 'import' | 'export';
 }>();
 
 const emit = defineEmits<{
+  (e: 'loadExample'): void;
   (e: 'close'): void;
   (e: 'import', data: FullHRTJson): void;
 }>();
@@ -29,6 +31,8 @@ const emit = defineEmits<{
 watch(
   () => props.isOpen,
   (open) => {
+    resetPreview();
+    pastedJsonText.value = '';
     if (open) activeTab.value = props.initialTab ?? 'import';
     if (typeof document !== 'undefined') {
       if (open) {
@@ -74,75 +78,51 @@ function handleFileInput(e: Event) {
   target.value = '';
 }
 
-function readFile(file: File) {
+const preview = shallowRef<FullHRTJson | null>(null);
+let readId = 0;
+
+function resetPreview() {
+  readId++;
+  preview.value = null;
   importError.value = '';
-  const reader = new FileReader();
-  reader.onload = (event) => {
-    try {
-      const content = event.target?.result as string;
-      pastedJsonText.value = content;
-      processImport(content);
-    } catch (err: any) {
-      importError.value = t('misc.parseError', { msg: err.message || t('misc.invalidJson') });
-    }
-  };
-  reader.readAsText(file);
 }
 
-function processImport(rawText?: string) {
-  importError.value = '';
-  const text = rawText || pastedJsonText.value;
-  if (!text.trim()) {
+async function readFile(file: File) {
+  resetPreview();
+  pastedJsonText.value = '';
+  const id = readId;
+  try {
+    const text = await file.text();
+    if (id !== readId) return;
+    pastedJsonText.value = text;
+    preparePreview();
+  } catch {
+    if (id === readId) importError.value = t('misc.readError');
+  }
+}
+
+function preparePreview() {
+  resetPreview();
+  if (!pastedJsonText.value.trim()) {
     importError.value = t('misc.missingInput');
     return;
   }
-
   try {
-    const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error(t('misc.invalidObject'));
-    }
-
-    let sourceData = parsed;
-    if (!Array.isArray(parsed.events) && parsed.data && Array.isArray(parsed.data.events)) {
-      sourceData = { ...parsed, ...parsed.data };
-    }
-
-    if (!Array.isArray(sourceData.events)) {
-      throw new Error(t('misc.missingEvents'));
-    }
-
-    // Preserve all metadata while replacing/updating events
-    const packageToSave: FullHRTJson = {
-      format: sourceData.format || 'transmtf-hrt-tracker',
-      schemaVersion: sourceData.schemaVersion || 1,
-      ...sourceData, // Overwrites metadata with imported properties
-      events: sourceData.events.map((e: any, idx: number) => {
-        const extras = { ...(e.extras || {}) };
-        if (extras.areaCM2 !== undefined && extras.areaCm2 === undefined) {
-          extras.areaCm2 = extras.areaCM2;
-        }
-        return {
-          id: e.id || `dose_${idx}_${Date.now()}`,
-          route: e.route || 'oral',
-          ester: e.ester || 'E2',
-          timeH: Number(e.timeH || 0),
-          doseMG: Number(e.doseMG || 0),
-          weightKG: Number(e.weightKG || 60),
-          extras,
-        };
-      }),
-    };
-
-    emit('import', packageToSave);
-    emit('close');
-  } catch (err: any) {
-    importError.value = t('misc.importError', { msg: err.message });
+    preview.value = parsePackage(pastedJsonText.value);
+  } catch (err) {
+    importError.value = t('misc.invalidFields', { msg: (err as Error).message });
   }
 }
 
+function processImport() {
+  if (!preview.value) return preparePreview();
+  if (!confirm(t(props.demo ? 'misc.replaceDemo' : 'misc.replace'))) return;
+  emit('import', preview.value);
+  emit('close');
+}
+
 function loadDefaultExample() {
-  emit('import', JSON.parse(JSON.stringify(DEFAULT_HRT_DATA)));
+  emit('loadExample');
   emit('close');
 }
 
@@ -151,7 +131,7 @@ function downloadJsonFile() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `hrt-tracker-export-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `${props.demo ? 'demo' : 'hrt-tracker'}-export-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -235,6 +215,7 @@ async function copyToClipboard() {
           </button>
         </div>
 
+        <p v-if="demo" class="px-5 py-2 bg-amber-100 text-amber-950 text-xs">{{ t('misc.demoMode') }}</p>
         <!-- Tab Content: IMPORT -->
         <div v-if="activeTab === 'import'" class="p-4 sm:p-6 overflow-y-auto space-y-4 overscroll-contain">
           <!-- File selection zone -->
@@ -271,16 +252,22 @@ async function copyToClipboard() {
             </label>
             <textarea
               v-model="pastedJsonText"
+              @input="resetPreview"
               rows="4"
               placeholder="{\n  &quot;format&quot;: &quot;transmtf-hrt-tracker&quot;,\n  &quot;events&quot;: [...]\n}"
               class="w-full p-2.5 font-mono text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
             ></textarea>
           </div>
 
-          <!-- Error Message -->
+          <div v-if="preview" role="status" class="rounded-xl p-3 text-sm bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            <p>{{ t('misc.before') }} {{ t('nav.summary', { n: currentPackage.events.length, m: currentPackage.labResults?.length ?? 0 }) }}</p>
+            <p>{{ t('misc.after') }} {{ t('nav.summary', { n: preview.events.length, m: preview.labResults?.length ?? 0 }) }}</p>
+            <p class="mt-1 font-semibold">{{ t(demo ? 'misc.replaceDemo' : 'misc.replace') }}</p>
+          </div>
+
           <div v-if="importError" class="flex items-center gap-2 p-3 text-xs text-red-600 bg-red-50 dark:bg-red-950/40 rounded-xl border border-red-200 dark:border-red-900">
             <AlertCircle class="w-4 h-4 flex-shrink-0" />
-            <span>{{ importError }}</span>
+            <span role="alert" class="whitespace-pre-line break-all">{{ importError }}</span>
           </div>
 
           <!-- Reset to default button -->
@@ -340,7 +327,7 @@ async function copyToClipboard() {
             @click="processImport()"
             class="flex items-center gap-1.5 px-4 sm:px-5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all"
           >
-            <Upload class="w-4 h-4" /> {{ t('misc.confirm') }}
+            <Upload class="w-4 h-4" /> {{ t(preview ? 'misc.confirm' : 'misc.preview') }}
           </button>
           <button
             v-if="activeTab === 'export'"

@@ -3,7 +3,8 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import * as echarts from 'echarts';
 import { t, locale } from '../i18n';
 import { normalizeRoute } from '../pk/pk_model';
-import { createSimulator, type CalibrationSettings } from '../pk/factory';
+import { windowStats as calculateWindowStats } from '../pk/windowStats';
+import type { PkSimulator } from '../pk/pk_model';
 import { convertToPgMl } from '../pk/calibration';
 import { DoseEvent, LabResult, SimPoint, TimeWindowOption } from '../types';
 import { formatTimeH, timeHToDate, ROUTE_LABELS } from '../utils/formatters';
@@ -25,9 +26,8 @@ import {
 } from 'lucide-vue-next';
 
 const props = defineProps<{
-  events: DoseEvent[];
+  simulator: PkSimulator;
   labs: LabResult[];
-  calibration: CalibrationSettings;
   darkMode?: boolean;
 }>();
 
@@ -86,11 +86,6 @@ const activeTargetRange = computed(() => {
   }
 });
 
-// Simulator instance
-const simulator = computed(() => {
-  return createSimulator(props.events, props.labs, props.calibration);
-});
-
 // Current Reference Time (Now)
 const nowTimestamp = ref<number>(Date.now());
 // Update now periodically (every 1 min)
@@ -98,7 +93,7 @@ let timer: any = null;
 
 // Time range calculation
 const timeRangeBounds = computed(() => {
-  const evs = simulator.value.events;
+  const evs = props.simulator.events;
   const nowH = nowTimestamp.value / (3600 * 1000);
   const fH = Number(futureHours.value) || 48;
 
@@ -148,13 +143,13 @@ const timeRangeBounds = computed(() => {
     const endH = Math.max(maxEventH, anchorH) + fH;
     const spanH = endH - startH;
     const stepH = spanH > 24 * 90 ? 2.0 : spanH > 24 * 30 ? 1.0 : 0.25;
-    return { startH, endH, stepH };
+    return { startH, endH, stepH: Math.max(stepH, spanH / 24000) };
   }
 });
 
 // Pre-sampled future trajectory (decoupled from target range inputs to avoid re-simulating on target slider/input change)
 const futureTrajectory = computed(() => {
-  const sim = simulator.value;
+  const sim = props.simulator;
   const nowH = nowTimestamp.value / (3600 * 1000);
   const currentE2 = sim.concentrationAt(nowH);
   const currentDcdt = sim.dCdtAt(nowH);
@@ -289,7 +284,7 @@ const futurePlanning = computed(() => {
 // Grid simulation data
 const simulationPoints = computed<SimPoint[]>(() => {
   const { startH, endH, stepH } = timeRangeBounds.value;
-  return simulator.value.simulateGrid(startH, endH, stepH);
+  return props.simulator.simulateGrid(startH, endH, stepH);
 });
 
 // Fast O(1) lookup map by timestampMs for tooltip hover
@@ -327,65 +322,15 @@ const dropSentenceHtml = computed(() => {
 const currentNowConcentration = computed(() => {
   const nowH = nowTimestamp.value / (3600 * 1000);
   return {
-    e2: simulator.value.concentrationAt(nowH),
-    cpa: simulator.value.cpaConcentrationAt(nowH),
+    e2: props.simulator.concentrationAt(nowH),
+    cpa: props.simulator.cpaConcentrationAt(nowH),
     timeStr: formatTimeH(nowH, 'yyyy-MM-dd HH:mm:ss'),
   };
 });
 
-// Summary Stats for active window
-// Only observed (past) points are used: future predictions decay toward 0 without
-// further doses, which would make Min/trough (and Avg) meaningless. Points before the
-// first dose are excluded as well, since the pre-treatment baseline is not a trough.
-const windowStats = computed(() => {
-  const evs = simulator.value.events;
-  const nowH = nowTimestamp.value / (3600 * 1000);
-  let lowerMs = -Infinity;
-  let upperMs = nowTimestamp.value;
-  if (evs && evs.length > 0) {
-    const firstH = evs[0].timeH;
-    const lastH = evs[evs.length - 1].timeH;
-    lowerMs = firstH * 3600 * 1000;
-    // Same rule as timeRangeBounds: if now is far from the events, stop at the last dose.
-    if (Math.abs(nowH - lastH) >= 24 * 120) upperMs = Math.min(upperMs, lastH * 3600 * 1000);
-  }
-  const pts = simulationPoints.value.filter((p) => p.timestampMs >= lowerMs && p.timestampMs <= upperMs);
-  if (pts.length === 0) return { e2Avg: 0, e2Max: 0, e2Min: 0, cpaAvg: 0, cpaMax: 0, cpaMin: 0, dcdtMax: 0, dcdtMin: 0 };
-  
-  let sumE2 = 0;
-  let maxE2 = 0;
-  let minE2 = Infinity;
-  let sumCpa = 0;
-  let maxCpa = 0;
-  let minCpa = Infinity;
-  let maxDcdt = -Infinity;
-  let minDcdt = Infinity;
-
-  for (const p of pts) {
-    sumE2 += p.e2Total;
-    if (p.e2Total > maxE2) maxE2 = p.e2Total;
-    if (p.e2Total < minE2) minE2 = p.e2Total;
-
-    sumCpa += p.cpa;
-    if (p.cpa > maxCpa) maxCpa = p.cpa;
-    if (p.cpa < minCpa) minCpa = p.cpa;
-
-    const rate = p.e2Dcdt ?? 0;
-    if (rate > maxDcdt) maxDcdt = rate;
-    if (rate < minDcdt) minDcdt = rate;
-  }
-
-  return {
-    e2Avg: sumE2 / pts.length,
-    e2Max: maxE2,
-    e2Min: minE2 === Infinity ? 0 : minE2,
-    cpaAvg: sumCpa / pts.length,
-    cpaMax: maxCpa,
-    cpaMin: minCpa === Infinity ? 0 : minCpa,
-    dcdtMax: maxDcdt === -Infinity ? 0 : maxDcdt,
-    dcdtMin: minDcdt === Infinity ? 0 : minDcdt,
-  };
-});
+const windowStats = computed(() => calculateWindowStats(
+  props.simulator, props.labs, timeRangeBounds.value.startH, nowTimestamp.value / 3600000
+));
 
 let lastIsMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
@@ -407,7 +352,7 @@ function updateChartOptions() {
   lastIsMobile = isMobile;
   const pts = simulationPoints.value;
   const ptsMap = simulationPointsMap.value;
-  const sim = simulator.value;
+  const sim = props.simulator;
   const { startH, endH } = timeRangeBounds.value;
   const nowMs = nowTimestamp.value;
 
@@ -991,9 +936,9 @@ function exportImage() {
 
 watch(
   () => [
-    props.events,
+    props.simulator,
     props.labs,
-    props.calibration,
+    nowTimestamp.value,
     locale.value,
     timeWindow.value,
     futureHours.value,
@@ -1123,7 +1068,7 @@ onUnmounted(() => {
 
       <!-- Empty State Guide Overlay -->
       <div
-        v-if="events.length === 0"
+        v-if="simulator.events.length === 0"
         class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-4 sm:p-6 text-center z-10"
       >
         <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-2.5 shadow-inner">
@@ -1160,7 +1105,7 @@ onUnmounted(() => {
 
     <!-- Frequency Planning Guide Card (Clinical Trough & Re-dose Advice) -->
     <div
-      v-if="events.length > 0"
+      v-if="simulator.events.length > 0"
       class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-pink-50/70 via-indigo-50/50 to-slate-50/70 dark:from-pink-950/20 dark:via-indigo-950/20 dark:to-slate-800/40 rounded-xl border border-pink-100/80 dark:border-pink-900/40 text-xs shadow-sm"
     >
       <div class="flex items-start sm:items-center gap-2.5">
@@ -1203,7 +1148,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Active Window Stats Bar -->
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
+    <div v-if="windowStats" class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
       <div>
         <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.e2Average') }}</div>
         <div class="text-sm sm:text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5">

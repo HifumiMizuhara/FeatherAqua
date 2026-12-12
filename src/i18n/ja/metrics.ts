@@ -34,7 +34,6 @@ export default {
   title: "FeatherAqua HRT PK Simulator - トランス女性HRT血中濃度シミュレーション",
   confirmDelete: "この投薬記録を削除しますか？",
   confirmClear: "現在の投薬記録をすべて削除しますか？この操作は元に戻せません。",
-  confirmDemo: "既に投薬記録があります。サンプルデータを読み込むと上書きされます。続行しますか？",
   sources: "科学的根拠と薬物動態モデルの校正について",
   modelDetails: "本モデルは、高精度な液体クロマトグラフィー–タンデム質量分析 (LC-MS/MS) の臨床文献に基づいて校正されています。舌下投与は二経路の Bateman コンパートメントモデル（Doll et al. 2022, Cirrincione et al. 2021）、経口は肝初回通過代謝と硫酸エストロンの遅延リザーバー（Kuhnz et al. 1993）、経皮パッチはゼロ次の定速放出モデル（Hisamitsu Estrana で標定）、筋注/皮下注は二相の遅延加水分解動態（Oriowo 1980, Schiavon 1988）、酢酸シプロテロン (CPA) は終末消失半減期38時間のモデルを採用しています。",
   calibrationDetails: "採血による校正は Ornstein–Uhlenbeck カルマンフィルタを使用しています（Transmtf-HRT-Tracker を参考）。",
