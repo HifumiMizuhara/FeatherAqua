@@ -1,5 +1,6 @@
 import type { FullHRTJson, DoseEvent, LabResult, GelProduct, SymptomLog, Routine } from '../types';
 import { signature } from './doseEntry';
+import { SCHEMA_VERSION } from './repairPackage';
 
 export interface MergeResult {
   merged: FullHRTJson;
@@ -125,8 +126,8 @@ export function mergePackages(current: FullHRTJson, incoming: FullHRTJson): Merg
 
   const merged: FullHRTJson = {
     format: 'transmtf-hrt-tracker',
-    schemaVersion: 1,
     ...current,
+    schemaVersion: SCHEMA_VERSION,
     events,
     labResults,
     settings: mergedSettings,

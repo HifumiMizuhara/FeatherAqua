@@ -34,7 +34,15 @@ for (const invalid of [{ weightKG: 0 }, { timeH: 'NaN' }, { timeH: 1e30 }, { dos
 assert.throws(() => parse({ events: [dose, dose], labResults: [lab, lab] }), /events\[1\].id\nlabResults\[1\].id/);
 assert.throws(() => parse({ events: [], labResults: [{ ...lab, unit: 'other' }] }), /unit/);
 assert.throws(() => parse({ events: [], labResults: {} }), /labResults/);
-assert.throws(() => parse({ events: [], schemaVersion: 2 }), /schemaVersion/);
+assert.throws(() => parse({ events: [], schemaVersion: 3 }), /schemaVersion/);
+const oldGel = { id: 'gel', name: 'Test', concentrationMGmL: 3, defaultAreaCM2: 400, kPenBase: 0.14 };
+const upgraded = parse({ events: [], schemaVersion: 1, gelProducts: [oldGel] });
+assert.equal(upgraded.schemaVersion, 2);
+assert.deepEqual(upgraded.gelProducts, [
+  { id: 'gel', name: 'Test', mgPerUnit: 3, unitLabel: 'mL', defaultAreaCm2: 400, kPenBase: 0.14 },
+]);
+assert.deepEqual(parse(upgraded), upgraded);
+assert.throws(() => parse({ events: [], gelProducts: [{ ...oldGel, unitLabel: 'pump' }] }), /mgPerUnit/);
 
 // Synthetic old exporter formats, independent of personal backups.
 const legacy = JSON.stringify({
@@ -108,11 +116,15 @@ broken.importRecords(actual);
 assert.equal(broken.status.value, 'saved');
 assert.deepEqual(JSON.parse(stored), actual);
 stored = legacy;
-const migrated = useRecords(storage);
+blocked = true;
+assert.equal(useRecords(storage).status.value, 'unsaved');
 assert.equal(stored, legacy);
+blocked = false;
+const migrated = useRecords(storage);
 assert.deepEqual(migrated.current.value, recovered);
-assert.ok(migrated.repairs.value.length);
-migrated.current.value = { ...migrated.current.value };
+const afterMigration = writes;
+useRecords(storage);
+assert.equal(writes, afterMigration);
 assert.deepEqual(JSON.parse(stored), recovered);
 assert.equal(migrated.repairs.value.length, 0);
 assert.equal(useRecords(() => { throw Error('denied'); }).status.value, 'loadFailed');

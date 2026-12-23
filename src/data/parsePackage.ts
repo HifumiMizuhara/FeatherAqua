@@ -1,4 +1,4 @@
-import { repairPackage } from './repairPackage';
+import { repairPackage, SCHEMA_VERSION } from './repairPackage';
 import { template } from './doseEntry';
 import type { FullHRTJson, DoseEvent, LabResult, GelProduct, Routine, SymptomLog } from '../types';
 import { ROUTE_ALLOWED_ESTERS } from '../types/routes';
@@ -75,7 +75,7 @@ function parseGelProduct(value: unknown, path: string, seen: Set<string>): GelPr
   if (typeof g.name !== 'string' || !g.name.trim()) throw Error(path + '.name');
   const mgPerUnit = numeric(g.mgPerUnit, path + '.mgPerUnit', true);
   if (typeof g.unitLabel !== 'string' || !g.unitLabel.trim()) throw Error(path + '.unitLabel');
-  const out: GelProduct = { id, name: g.name.trim(), mgPerUnit, unitLabel: g.unitLabel.trim() };
+  const out: GelProduct = { ...g, id, name: g.name.trim(), mgPerUnit, unitLabel: g.unitLabel.trim() };
   if (g.defaultSite !== undefined) {
     const site = numeric(g.defaultSite, path + '.defaultSite');
     if (![0, 1, 2].includes(site)) throw Error(path + '.defaultSite');
@@ -130,7 +130,7 @@ export function parsePackage(text: string, repairs: string[] = []): FullHRTJson 
     ? { ...metadata, ...object(nested, 'data') } : root;
   repairPackage(data, repairs);
   if (data.format !== undefined && data.format !== 'transmtf-hrt-tracker') throw Error('format');
-  if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw Error('schemaVersion');
+  if (data.schemaVersion !== SCHEMA_VERSION) throw Error('schemaVersion');
   if (!Array.isArray(data.events)) throw Error('events');
   if (data.labResults !== undefined && !Array.isArray(data.labResults)) throw Error('labResults');
   if (data.gelProducts !== undefined && !Array.isArray(data.gelProducts)) throw Error('gelProducts');
@@ -215,7 +215,7 @@ export function parsePackage(text: string, repairs: string[] = []): FullHRTJson 
     : undefined;
 
   if (errors.length) throw Error(errors.join('\n'));
-  const output: FullHRTJson = { format: 'transmtf-hrt-tracker', schemaVersion: 1, ...data, events, labResults, settings };
+  const output: FullHRTJson = { format: 'transmtf-hrt-tracker', ...data, schemaVersion: SCHEMA_VERSION, events, labResults, settings };
   if (gelProducts !== undefined) output.gelProducts = gelProducts;
   if (symptomLogs !== undefined) output.symptomLogs = symptomLogs;
   return output;

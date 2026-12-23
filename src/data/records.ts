@@ -1,11 +1,12 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import type { FullHRTJson } from '../types';
 import { parsePackage } from './parsePackage';
+import { SCHEMA_VERSION } from './repairPackage';
 
 export const STORAGE_KEY = 'featheraqua_hrt_user_data_v2';
 
 export function emptyPackage(): FullHRTJson {
-  return { format: 'transmtf-hrt-tracker', schemaVersion: 1, events: [], settings: {} };
+  return { format: 'transmtf-hrt-tracker', schemaVersion: SCHEMA_VERSION, events: [], settings: {} };
 }
 
 export function useRecords(
@@ -30,6 +31,7 @@ export function useRecords(
       lastSavedRaw = unreadable;
       unreadable = null;
       status.value = 'saved';
+      if (changes.includes('schemaVersion')) save();
     }
   } catch (err) {
     if (unreadable !== null && err instanceof Error) loadError.value = err.message;

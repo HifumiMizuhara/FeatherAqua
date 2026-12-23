@@ -1,6 +1,7 @@
 import { normalizeRoute } from '../pk/pk_model';
 
 type Row = Record<string, unknown>;
+export const SCHEMA_VERSION = 2;
 function isRow(x: unknown): x is Row {
   return !!x && typeof x === 'object' && !Array.isArray(x);
 }
@@ -31,14 +32,31 @@ export function repairPackage(data: Row, repairs: string[]) {
 
   alias(data, 'events', ['doseEvents', 'dose_events']);
   alias(data, 'labResults', ['lab_results']);
-  if (typeof data.schemaVersion === 'string' && /^1(?:\.0+)?$/.test(data.schemaVersion.trim()))
-    set(data, 'schemaVersion', 1);
+  if (typeof data.schemaVersion === 'string' && /^[12](?:\.0+)?$/.test(data.schemaVersion.trim()))
+    set(data, 'schemaVersion', Number(data.schemaVersion));
   if (typeof data.format === 'string') set(data, 'format', data.format.trim().toLowerCase());
   for (const key of ['settings','schemaVersion','format','labResults']) {
     if (data[key] === null) {
       delete data[key];
       repairs.push(key);
     }
+  }
+
+  if (data.schemaVersion === undefined || data.schemaVersion === 1) {
+    if (Array.isArray(data.gelProducts)) {
+      data.gelProducts.forEach((gel, i) => {
+        if (!isRow(gel)) return;
+        const path = `gelProducts[${i}]`;
+        // A concentration defines mg per mL, never mg per pump.
+        if (gel.mgPerUnit === undefined && !blank(gel.concentrationMGmL)
+            && (blank(gel.unitLabel) || gel.unitLabel === 'mL')) {
+          alias(gel, 'mgPerUnit', ['concentrationMGmL'], path);
+          set(gel, 'unitLabel', 'mL', path);
+        }
+        alias(gel, 'defaultAreaCm2', ['defaultAreaCM2'], path);
+      });
+    }
+    set(data, 'schemaVersion', SCHEMA_VERSION);
   }
 
   function normalizeDose(row: Row, path: string) {
