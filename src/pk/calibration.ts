@@ -32,11 +32,29 @@ export function isCalibrationModel(v: unknown): v is CalibrationModel {
   return v === 'ekf' || v === 'ou-kalman' || v === 'hybrid-mipd';
 }
 
+export type LabAssay = 'lcms' | 'eclia' | 'other';
+
+export interface LabBiomarkers {
+  t?: number;
+  tUnit?: 'ng/dl' | 'nmol/l' | 'ng/ml';
+  lh?: number;
+  fsh?: number;
+  shbg?: number;
+  prl?: number;
+  e1?: number;
+  alt?: number;
+  ast?: number;
+}
+
 export interface LabResult {
   id: string;
   timeH: number;
   concValue: number;
   unit: 'pg/ml' | 'pmol/l';
+  excluded?: boolean;
+  assay?: LabAssay;
+  note?: string;
+  biomarkers?: LabBiomarkers;
 }
 
 const PMOL_PER_PG = 3.671;

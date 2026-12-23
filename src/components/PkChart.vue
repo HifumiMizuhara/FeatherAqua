@@ -1,19 +1,32 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
-import * as echarts from 'echarts';
+import * as echarts from 'echarts/core';
+import { LineChart, ScatterChart } from 'echarts/charts';
+import {
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+  MarkAreaComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 import { t, locale } from '../i18n';
 import { normalizeRoute } from '../pk/pk_model';
 import { windowStats as calculateWindowStats } from '../pk/windowStats';
 import type { PkSimulator } from '../pk/pk_model';
 import { convertToPgMl } from '../pk/calibration';
+import { useNow } from '../composables/useNow';
+import { useE2Unit } from '../composables/useUnit';
+import { useLightDismissFallback } from '../utils/dialogLightDismiss';
 import { DoseEvent, LabResult, SimPoint, TimeWindowOption } from '../types';
-import { formatTimeH, timeHToDate, ROUTE_LABELS } from '../utils/formatters';
+import { formatTimeH, ROUTE_LABELS } from '../utils/formatters';
 import {
   Calendar,
   Layers,
   Sparkles,
   Download,
-  Crosshair,
   SlidersHorizontal,
   Clock,
   Plus,
@@ -21,12 +34,87 @@ import {
   Pill,
   X,
   Check,
-  TrendingDown,
-  AlertCircle
+  RotateCcw,
 } from 'lucide-vue-next';
+
+echarts.use([
+  LineChart,
+  ScatterChart,
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+  MarkAreaComponent,
+  CanvasRenderer,
+]);
+
+const PREFS_KEY = 'featheraqua_chart_prefs_v1';
+
+interface ChartPrefs {
+  timeWindow: Exclude<TimeWindowOption, 'custom'>;
+  futureHours: number;
+  showBreakdown: boolean;
+  showCpa: boolean;
+  showDcdt: boolean;
+  showNowLine: boolean;
+  showEventMarkers: boolean;
+  showCi: boolean;
+  showUncalibrated: boolean;
+  showTargetRange: boolean;
+  targetRangeMode: '100-200' | '50-150' | '200-300' | 'custom';
+  customMin: number;
+  customMax: number;
+}
+
+const DEFAULT_PREFS: ChartPrefs = {
+  timeWindow: '7d',
+  futureHours: 48,
+  showBreakdown: false,
+  showCpa: true,
+  showDcdt: false,
+  showNowLine: true,
+  showEventMarkers: true,
+  showCi: true,
+  showUncalibrated: false,
+  showTargetRange: true,
+  targetRangeMode: '100-200',
+  customMin: 80,
+  customMax: 220,
+};
+
+function loadPrefs(): ChartPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return { ...DEFAULT_PREFS };
+    const p = JSON.parse(raw);
+    const validWindows = ['1d', '7d', '15d', '30d', 'all'];
+    const validFuture = [24, 48, 72, 168, 336];
+    const validTarget = ['100-200', '50-150', '200-300', 'custom'];
+    return {
+      timeWindow: validWindows.includes(p.timeWindow) ? p.timeWindow : DEFAULT_PREFS.timeWindow,
+      futureHours: validFuture.includes(Number(p.futureHours)) ? Number(p.futureHours) : DEFAULT_PREFS.futureHours,
+      showBreakdown: typeof p.showBreakdown === 'boolean' ? p.showBreakdown : DEFAULT_PREFS.showBreakdown,
+      showCpa: typeof p.showCpa === 'boolean' ? p.showCpa : DEFAULT_PREFS.showCpa,
+      showDcdt: typeof p.showDcdt === 'boolean' ? p.showDcdt : DEFAULT_PREFS.showDcdt,
+      showNowLine: typeof p.showNowLine === 'boolean' ? p.showNowLine : DEFAULT_PREFS.showNowLine,
+      showEventMarkers: typeof p.showEventMarkers === 'boolean' ? p.showEventMarkers : DEFAULT_PREFS.showEventMarkers,
+      showCi: typeof p.showCi === 'boolean' ? p.showCi : DEFAULT_PREFS.showCi,
+      showUncalibrated: typeof p.showUncalibrated === 'boolean' ? p.showUncalibrated : DEFAULT_PREFS.showUncalibrated,
+      showTargetRange: typeof p.showTargetRange === 'boolean' ? p.showTargetRange : DEFAULT_PREFS.showTargetRange,
+      targetRangeMode: validTarget.includes(p.targetRangeMode) ? p.targetRangeMode : DEFAULT_PREFS.targetRangeMode,
+      customMin: Number.isFinite(Number(p.customMin)) ? Math.max(0, Number(p.customMin)) : DEFAULT_PREFS.customMin,
+      customMax: Number.isFinite(Number(p.customMax)) ? Math.max(0, Number(p.customMax)) : DEFAULT_PREFS.customMax,
+    };
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
 
 const props = defineProps<{
   simulator: PkSimulator;
+  whatIfSimulator?: PkSimulator | null;
   labs: LabResult[];
   darkMode?: boolean;
 }>();
@@ -34,31 +122,93 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'openAdd'): void;
   (e: 'openImport'): void;
-  (e: 'loadExample'): void;
+  (e: 'editEvent', ev: DoseEvent): void;
+  (e: 'targetChange', range: { min: number; max: number; forecastHours: number }): void;
 }>();
 
 const chartContainer = ref<HTMLDivElement | null>(null);
+const settingsDialog = ref<HTMLDialogElement | null>(null);
 let chartInstance: echarts.ECharts | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let teardownLightDismiss: (() => void) | null = null;
 
-// Controls
-const timeWindow = ref<TimeWindowOption>('7d');
-const futureHours = ref<number>(48); // Future projection extension: 24h, 48h, 72h, 168h, 336h
-const showBreakdown = ref<boolean>(false);
-const showCpa = ref<boolean>(true);
-const showDcdt = ref<boolean>(false);
-const showNowLine = ref<boolean>(true);
-const showEventMarkers = ref<boolean>(true);
-const showCi = ref<boolean>(true);
+// Persisted controls
+const init = loadPrefs();
+const timeWindow = ref<Exclude<TimeWindowOption, 'custom'>>(init.timeWindow);
+const futureHours = ref<number>(init.futureHours);
+const showBreakdown = ref<boolean>(init.showBreakdown);
+const showCpa = ref<boolean>(init.showCpa);
+const showDcdt = ref<boolean>(init.showDcdt);
+const showNowLine = ref<boolean>(init.showNowLine);
+const showEventMarkers = ref<boolean>(init.showEventMarkers);
+const showCi = ref<boolean>(init.showCi);
+const showUncalibrated = ref<boolean>(init.showUncalibrated);
+const showTargetRange = ref<boolean>(init.showTargetRange);
+const targetRangeMode = ref<'100-200' | '50-150' | '200-300' | 'custom'>(init.targetRangeMode);
+const customMin = ref<number>(init.customMin);
+const customMax = ref<number>(init.customMax);
 
-// Target Range Customization Modal
-const showTargetRange = ref<boolean>(true);
-const targetRangeMode = ref<'100-200' | '50-150' | '200-300' | 'custom'>('100-200');
-const customMin = ref<number>(80);
-const customMax = ref<number>(220);
-const isSettingsOpen = ref<boolean>(false);
+function savePrefs() {
+  try {
+    const payload: ChartPrefs = {
+      timeWindow: timeWindow.value,
+      futureHours: futureHours.value,
+      showBreakdown: showBreakdown.value,
+      showCpa: showCpa.value,
+      showDcdt: showDcdt.value,
+      showNowLine: showNowLine.value,
+      showEventMarkers: showEventMarkers.value,
+      showCi: showCi.value,
+      showUncalibrated: showUncalibrated.value,
+      showTargetRange: showTargetRange.value,
+      targetRangeMode: targetRangeMode.value,
+      customMin: customMin.value,
+      customMax: customMax.value,
+    };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(payload));
+  } catch {
+    /* session only */
+  }
+}
 
-// グラフ設定シート用の定義
+watch(
+  [
+    timeWindow,
+    futureHours,
+    showBreakdown,
+    showCpa,
+    showDcdt,
+    showNowLine,
+    showEventMarkers,
+    showCi,
+    showUncalibrated,
+    showTargetRange,
+    targetRangeMode,
+    customMin,
+    customMax,
+  ],
+  savePrefs
+);
+
+// Track zoom state so periodic clock refreshes never wipe the user's pan/zoom
+const zoomStart = ref<number>(0);
+const zoomEnd = ref<number>(100);
+const isZoomed = computed(() => zoomStart.value > 0.2 || zoomEnd.value < 99.8);
+
+function resetZoom() {
+  zoomStart.value = 0;
+  zoomEnd.value = 100;
+  chartInstance?.dispatchAction({ type: 'dataZoom', start: 0, end: 100 });
+}
+
+watch(timeWindow, () => {
+  zoomStart.value = 0;
+  zoomEnd.value = 100;
+});
+
+const hasCpaEvents = computed(() => props.simulator.events.some((e) => e.ester === 'CPA'));
+const effectiveShowCpa = computed(() => showCpa.value && hasCpaEvents.value);
+
 const FUTURE_OPTIONS = [24, 48, 72, 168, 336] as const;
 const futureLabel = (h: number) => t('chart.futureDays', { days: h / 24 });
 const DISPLAY_TOGGLES = [
@@ -68,6 +218,7 @@ const DISPLAY_TOGGLES = [
   { key: 'dcdt', r: showDcdt, label: 'chart.rateLine' },
   { key: 'markers', r: showEventMarkers, label: 'chart.markers' },
   { key: 'ci', r: showCi, label: 'lab.confidenceLabel' },
+  { key: 'uncal', r: showUncalibrated, label: 'chart.uncalibratedLine' },
 ] as const;
 
 const activeTargetRange = computed(() => {
@@ -86,15 +237,34 @@ const activeTargetRange = computed(() => {
   }
 });
 
-// Current Reference Time (Now)
-const nowTimestamp = ref<number>(Date.now());
-// Update now periodically (every 1 min)
-let timer: any = null;
+// Shared clock & display unit
+const nowTimestamp = useNow();
+const { e2Unit, unitLabel, scaleFactor, fromPgMl } = useE2Unit();
+const uVal = (pgMl: number) => Math.round(fromPgMl(pgMl) * 10) / 10;
+const uFmt = (pgMl: number, d?: number) => fromPgMl(pgMl).toFixed(d ?? (e2Unit.value === 'pmol/l' ? 0 : 1));
 
-// Time range calculation
+watch(
+  [activeTargetRange, futureHours],
+  ([range, fh]) => {
+    emit('targetChange', { min: range.min, max: range.max, forecastHours: fh });
+  },
+  { immediate: true }
+);
+
+function getDataUrl(): string | null {
+  if (!chartInstance) return null;
+  return chartInstance.getDataURL({
+    type: 'png',
+    pixelRatio: 2,
+    backgroundColor: props.darkMode ? '#0f172a' : '#ffffff',
+  });
+}
+
+defineExpose({ getDataUrl });
+
 const timeRangeBounds = computed(() => {
   const evs = props.simulator.events;
-  const nowH = nowTimestamp.value / (3600 * 1000);
+  const nowH = nowTimestamp.value / 3600000;
   const fH = Number(futureHours.value) || 48;
 
   if (!evs || evs.length === 0) {
@@ -103,13 +273,10 @@ const timeRangeBounds = computed(() => {
 
   const minEventH = evs[0].timeH;
   const maxEventH = evs[evs.length - 1].timeH;
-
-  // If now is reasonably close to events (within 120 days), center/anchor around now
   const isNowRelevant = Math.abs(nowH - maxEventH) < 24 * 120;
   const anchorH = isNowRelevant ? nowH : maxEventH;
 
   if (timeWindow.value === '1d') {
-    // 24 hours back, future extension for planning (at least max(fH, 24))
     const extH = Math.max(fH, 24);
     return {
       startH: anchorH - 24,
@@ -138,7 +305,6 @@ const timeRangeBounds = computed(() => {
       stepH: 1.0,
     };
   } else {
-    // All
     const startH = Math.min(minEventH - 6, anchorH - 24);
     const endH = Math.max(maxEventH, anchorH) + fH;
     const spanH = endH - startH;
@@ -147,38 +313,32 @@ const timeRangeBounds = computed(() => {
   }
 });
 
-// Pre-sampled future trajectory (decoupled from target range inputs to avoid re-simulating on target slider/input change)
 const futureTrajectory = computed(() => {
   const sim = props.simulator;
-  const nowH = nowTimestamp.value / (3600 * 1000);
+  const nowH = nowTimestamp.value / 3600000;
   const currentE2 = sim.concentrationAt(nowH);
   const currentDcdt = sim.dCdtAt(nowH);
   const fH = Number(futureHours.value) || 48;
 
   let minFutureE2 = currentE2;
   let minFutureH = nowH;
-  let maxFutureE2 = currentE2;
   let peakFutureE2 = currentE2;
   let peakFutureH = nowH;
   let peakFound = false;
 
-  const sampleCount = Math.min(Math.max(Math.round(fH * 6), 120), 600); // ~10 min steps
+  const sampleCount = Math.min(Math.max(Math.round(fH * 6), 120), 600);
   const dt = fH / sampleCount;
   let prevC = currentE2;
   const samples = new Array<{ t: number; c: number }>(sampleCount);
 
   for (let i = 1; i <= sampleCount; i++) {
-    const t = nowH + i * dt;
-    const c = sim.concentrationAt(t);
-    samples[i - 1] = { t, c };
+    const tVal = nowH + i * dt;
+    const c = sim.concentrationAt(tVal);
+    samples[i - 1] = { t: tVal, c };
     if (c < minFutureE2) {
       minFutureE2 = c;
-      minFutureH = t;
+      minFutureH = tVal;
     }
-    if (c > maxFutureE2) {
-      maxFutureE2 = c;
-    }
-    // Detect first peak transition (rate turns negative) if currently rising
     if (!peakFound && c < prevC && prevC > currentE2 + 0.5) {
       peakFutureE2 = prevC;
       peakFutureH = nowH + (i - 1) * dt;
@@ -187,39 +347,12 @@ const futureTrajectory = computed(() => {
     prevC = c;
   }
 
-  return {
-    nowH,
-    currentE2,
-    currentDcdt,
-    fH,
-    samples,
-    minFutureE2,
-    minFutureH,
-    maxFutureE2,
-    peakFound,
-    peakFutureE2,
-    peakFutureH,
-  };
+  return { nowH, currentE2, currentDcdt, fH, samples, minFutureE2, minFutureH, peakFound, peakFutureE2, peakFutureH };
 });
 
-// Clinical & frequency planning calculation
 const futurePlanning = computed(() => {
-  const traj = futureTrajectory.value;
-  const {
-    nowH,
-    currentE2,
-    currentDcdt,
-    fH,
-    samples,
-    minFutureE2,
-    minFutureH,
-    maxFutureE2,
-    peakFound,
-    peakFutureE2,
-    peakFutureH,
-  } = traj;
+  const { nowH, currentE2, currentDcdt, fH, samples, minFutureE2, minFutureH, peakFound, peakFutureE2, peakFutureH } = futureTrajectory.value;
   const targetMin = activeTargetRange.value.min;
-  const targetMax = activeTargetRange.value.max;
 
   let dropBelowH: number | null = null;
   if (currentE2 >= targetMin) {
@@ -231,63 +364,36 @@ const futurePlanning = computed(() => {
     }
   }
 
-  let dropTimeDiffStr = '';
-  let dropTimeFormatted = '';
-  if (dropBelowH !== null) {
-    const diffHours = dropBelowH - nowH;
-    dropTimeFormatted = formatTimeH(dropBelowH, 'MM-dd HH:mm');
-    if (diffHours < 24) {
-      dropTimeDiffStr = t('chart.hoursLater', { n: diffHours.toFixed(1) });
-    } else {
-      const days = (diffHours / 24).toFixed(1);
-      dropTimeDiffStr = t('chart.daysLater', { d: days, h: diffHours.toFixed(0) });
-    }
-  }
-
-  let peakTimeDiffStr = '';
-  let peakTimeFormatted = '';
-  if (peakFound) {
-    const diffHours = peakFutureH - nowH;
-    peakTimeFormatted = formatTimeH(peakFutureH, 'MM-dd HH:mm');
-    if (diffHours < 24) {
-      peakTimeDiffStr = t('chart.hoursLater', { n: diffHours.toFixed(1) });
-    } else {
-      const days = (diffHours / 24).toFixed(1);
-      peakTimeDiffStr = t('chart.daysLater', { d: days, h: diffHours.toFixed(0) });
-    }
-  }
+  const formatOffset = (targetH: number) => {
+    const diffHours = targetH - nowH;
+    return diffHours < 24
+      ? t('chart.hoursLater', { n: diffHours.toFixed(1) })
+      : t('chart.daysLater', { d: (diffHours / 24).toFixed(1), h: diffHours.toFixed(0) });
+  };
 
   return {
     currentE2,
-    currentDcdt,
     currentDcdtStr: `${currentDcdt > 0 ? '+' : ''}${currentDcdt.toFixed(1)}`,
     targetMin,
-    targetMax,
     futureHours: fH,
     dropBelowH,
-    dropTimeDiffStr,
-    dropTimeFormatted,
+    dropTimeDiffStr: dropBelowH !== null ? formatOffset(dropBelowH) : '',
+    dropTimeFormatted: dropBelowH !== null ? formatTimeH(dropBelowH, 'MM-dd HH:mm') : '',
     minFutureE2,
-    minFutureH,
     minFutureFormatted: formatTimeH(minFutureH, 'MM-dd HH:mm'),
-    maxFutureE2,
     peakFound,
     peakFutureE2,
-    peakFutureH,
-    peakTimeDiffStr,
-    peakTimeFormatted,
+    peakTimeDiffStr: peakFound ? formatOffset(peakFutureH) : '',
+    peakTimeFormatted: peakFound ? formatTimeH(peakFutureH, 'MM-dd HH:mm') : '',
     isCurrentlyBelow: currentE2 < targetMin,
-    neverDropsInWindow: currentE2 >= targetMin && dropBelowH === null,
   };
 });
 
-// Grid simulation data
 const simulationPoints = computed<SimPoint[]>(() => {
   const { startH, endH, stepH } = timeRangeBounds.value;
   return props.simulator.simulateGrid(startH, endH, stepH);
 });
 
-// Fast O(1) lookup map by timestampMs for tooltip hover
 const simulationPointsMap = computed<Map<number, SimPoint>>(() => {
   const m = new Map<number, SimPoint>();
   const pts = simulationPoints.value;
@@ -297,15 +403,15 @@ const simulationPointsMap = computed<Map<number, SimPoint>>(() => {
   return m;
 });
 
-// Current concentrations at "Now"
 const peakSentenceHtml = computed(() => {
   const fp = futurePlanning.value;
   const em = (v: string | number) => `<strong class="text-emerald-600 dark:text-emerald-400 font-bold">${v}</strong>`;
   return t('chart.peakPrediction', {
-    dcdt: em(fp.currentDcdtStr),
+    dcdt: em(`${fp.currentDcdtStr.startsWith('+') ? '+' : ''}${(Number(fp.currentDcdtStr) * scaleFactor.value).toFixed(1)}`),
     time: em(fp.peakTimeFormatted),
     diff: fp.peakTimeDiffStr,
-    peak: `<strong>~${fp.peakFutureE2.toFixed(0)}</strong>`,
+    peak: `<strong>~${uFmt(fp.peakFutureE2, 0)}</strong>`,
+    unit: unitLabel.value,
   });
 });
 
@@ -315,24 +421,35 @@ const dropSentenceHtml = computed(() => {
   return t('chart.troughPrediction', {
     time: pk(fp.dropTimeFormatted),
     diff: pk(fp.dropTimeDiffStr),
-    min: fp.targetMin,
+    min: uFmt(fp.targetMin, 0),
+    unit: unitLabel.value,
   });
 });
 
-const currentNowConcentration = computed(() => {
-  const nowH = nowTimestamp.value / (3600 * 1000);
-  return {
-    e2: props.simulator.concentrationAt(nowH),
-    cpa: props.simulator.cpaConcentrationAt(nowH),
-    timeStr: formatTimeH(nowH, 'yyyy-MM-dd HH:mm:ss'),
-  };
+const windowStats = computed(() =>
+  calculateWindowStats(props.simulator, props.labs.filter((l) => !l.excluded), timeRangeBounds.value.startH, nowTimestamp.value / 3600000)
+);
+
+const isArchivedView = computed(() => {
+  const evs = props.simulator.events;
+  if (!evs.length) return false;
+  return nowTimestamp.value / 3600000 - evs[evs.length - 1].timeH >= 24 * 120;
 });
 
-const windowStats = computed(() => calculateWindowStats(
-  props.simulator, props.labs, timeRangeBounds.value.startH, nowTimestamp.value / 3600000
-));
-
 let lastIsMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+
+function openSettings() {
+  const el = settingsDialog.value;
+  if (!el) return;
+  if (!el.open) el.showModal();
+  if (!teardownLightDismiss) {
+    teardownLightDismiss = useLightDismissFallback(el);
+  }
+}
+
+function closeSettings() {
+  settingsDialog.value?.close();
+}
 
 function initChart() {
   if (!chartContainer.value) return;
@@ -341,6 +458,19 @@ function initChart() {
   }
   lastIsMobile = typeof window !== 'undefined' && window.innerWidth < 640;
   chartInstance = echarts.init(chartContainer.value);
+  chartInstance.on('datazoom', (params: any) => {
+    const batch = params.batch?.[0] ?? params;
+    if (typeof batch.start === 'number' && typeof batch.end === 'number') {
+      zoomStart.value = batch.start;
+      zoomEnd.value = batch.end;
+    }
+  });
+  chartInstance.on('click', (params: any) => {
+    if (params.componentType === 'markPoint' && params.data?.eventId) {
+      const ev = props.simulator.events.find((e) => e.id === params.data.eventId);
+      if (ev) emit('editEvent', ev);
+    }
+  });
   updateChartOptions();
 }
 
@@ -355,66 +485,74 @@ function updateChartOptions() {
   const sim = props.simulator;
   const { startH, endH } = timeRangeBounds.value;
   const nowMs = nowTimestamp.value;
+  const calibActive = sim.getCalibration() !== null;
+  const showCpaAxis = effectiveShowCpa.value;
 
-  const e2Data = pts.map(p => [p.timestampMs, Math.round(p.e2Total * 10) / 10]);
-  // 校正の 95% 信頼区間 (下限 + 幅 を積み上げて帯にする)
-  const hasCi = showCi.value && sim.getCalibration() !== null && pts.some(p => Number.isFinite(p.e2Ci95Low));
-  const ciLowData = hasCi ? pts.map(p => [p.timestampMs, Math.round(p.e2Ci95Low * 10) / 10]) : [];
-  const ciBandData = hasCi ? pts.map(p => [p.timestampMs, Math.round((p.e2Ci95High - p.e2Ci95Low) * 10) / 10]) : [];
-  const cpaData = showCpa.value ? pts.map(p => [p.timestampMs, Math.round(p.cpa * 10) / 10]) : [];
-  const dcdtData = showDcdt.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Dcdt * 10) / 10]) : [];
+  const sf = scaleFactor.value;
+  const ul = unitLabel.value;
+  const e2Data = pts.map(p => [p.timestampMs, uVal(p.e2Total)]);
+  const uncalData = showUncalibrated.value && calibActive
+    ? pts.map(p => [p.timestampMs, uVal(sim.rawConcentrationAt(p.timeH))])
+    : [];
+  const wiSim = props.whatIfSimulator;
+  const whatIfData = wiSim
+    ? pts.map(p => [p.timestampMs, uVal(wiSim.concentrationAt(p.timeH))])
+    : [];
+  const hasCi = showCi.value && calibActive && pts.some(p => Number.isFinite(p.e2Ci95Low));
+  const ciLowData = hasCi ? pts.map(p => [p.timestampMs, uVal(p.e2Ci95Low)]) : [];
+  const ciBandData = hasCi ? pts.map(p => [p.timestampMs, uVal(p.e2Ci95High - p.e2Ci95Low)]) : [];
+  const cpaData = showCpaAxis ? pts.map(p => [p.timestampMs, Math.round(p.cpa * 10) / 10]) : [];
+  const dcdtData = showDcdt.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Dcdt * sf * 10) / 10]) : [];
 
-  const slData = showBreakdown.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Sublingual * 10) / 10]) : [];
-  const oralData = showBreakdown.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Oral * 10) / 10]) : [];
-  const patchData = showBreakdown.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Patch * 10) / 10]) : [];
-  const gelData = showBreakdown.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Gel * 10) / 10]) : [];
-  const injData = showBreakdown.value ? pts.map(p => [p.timestampMs, Math.round(p.e2Injection * 10) / 10]) : [];
+  const slData = showBreakdown.value ? pts.map(p => [p.timestampMs, uVal(p.e2Sublingual)]) : [];
+  const oralData = showBreakdown.value ? pts.map(p => [p.timestampMs, uVal(p.e2Oral)]) : [];
+  const patchData = showBreakdown.value ? pts.map(p => [p.timestampMs, uVal(p.e2Patch)]) : [];
+  const gelData = showBreakdown.value ? pts.map(p => [p.timestampMs, uVal(p.e2Gel)]) : [];
+  const injData = showBreakdown.value ? pts.map(p => [p.timestampMs, uVal(p.e2Injection)]) : [];
 
-  // Mark points for events in this window (on mobile, simplify to avoid cluttering)
-  const eventMarkPoints: any[] = [];
-  if (showEventMarkers.value) {
-    for (const ev of sim.events) {
-      if (ev.timeH >= startH && ev.timeH <= endH) {
-        const ms = Math.round(ev.timeH * 3600 * 1000);
-        const normR = normalizeRoute(ev.route);
-        const routeInfo = ROUTE_LABELS[normR] || { label: ev.route, color: '#ec4899' };
-        const labelText = normR === 'patchApply'
-          ? t('chart.patchDose', { n: ev.extras?.releaseRateUGPerDay || 50 })
-          : normR === 'patchRemove'
-          ? t('chart.removePatch')
-          : `${ev.ester} ${ev.doseMG}mg`;
+  // Event markers: auto-compact when crowded so curves stay readable
+  const windowEvents = showEventMarkers.value
+    ? sim.events.filter(ev => ev.timeH >= startH && ev.timeH <= endH)
+    : [];
+  const denseMarkers = isMobile || windowEvents.length > 12;
 
-        eventMarkPoints.push({
-          coord: [ms, sim.concentrationAt(ev.timeH)],
-          value: labelText,
-          symbolSize: isMobile ? 18 : 32,
-          label: {
-            show: !isMobile, // Hide text on pin for mobile to prevent dense overlap
-            fontSize: 10,
-            color: '#fff',
-            formatter: (params: any) => params.value,
-          },
-          itemStyle: {
-            color: routeInfo.color,
-          },
-        });
-      }
-    }
-  }
+  const eventMarkPoints = windowEvents.map((ev) => {
+    const ms = Math.round(ev.timeH * 3600 * 1000);
+    const normR = normalizeRoute(ev.route);
+    const routeInfo = ROUTE_LABELS[normR] || { label: ev.route, color: '#ec4899' };
+    const rate = ev.extras?.releaseRateUGPerDay;
+    const labelText = normR === 'patchApply'
+      ? (rate ? t('chart.patchDose', { n: rate }) : `${ev.ester} ${ev.doseMG}mg`)
+      : normR === 'patchRemove'
+      ? t('chart.removePatch')
+      : `${ev.ester} ${ev.doseMG}mg`;
 
-  // MarkLines: Target range lines + "Now" vertical line
+    return {
+      eventId: ev.id,
+      coord: [ms, uVal(sim.concentrationAt(ev.timeH))],
+      value: labelText,
+      symbol: denseMarkers ? 'circle' : 'pin',
+      symbolSize: denseMarkers ? (isMobile ? 7 : 8) : 30,
+      label: {
+        show: !denseMarkers,
+        fontSize: 10,
+        color: '#fff',
+        formatter: (params: any) => params.value,
+      },
+      itemStyle: {
+        color: routeInfo.color,
+        borderColor: isDark ? '#0f172a' : '#fff',
+        borderWidth: denseMarkers ? 1.5 : 0,
+      },
+    };
+  });
+
   const markLineData: any[] = [];
-
-  // 1. "Now" vertical line
   if (showNowLine.value) {
     markLineData.push({
       name: t('chart.now'),
       xAxis: nowMs,
-      lineStyle: {
-        color: '#f43f5e', // rose-500
-        width: 2,
-        type: 'dashed',
-      },
+      lineStyle: { color: '#f43f5e', width: 2, type: 'dashed' },
       label: {
         formatter: t('chart.nowMarker'),
         position: isMobile ? 'insideEndBottom' : 'insideEndTop',
@@ -430,17 +568,17 @@ function updateChartOptions() {
     });
   }
 
-  // 2. Target Range horizontal lines
   if (showTargetRange.value) {
-    const { min, max } = activeTargetRange.value;
+    const min = Math.round(fromPgMl(activeTargetRange.value.min));
+    const max = Math.round(fromPgMl(activeTargetRange.value.max));
     markLineData.push(
       {
-        name: t('chart.lowerLimit', { min }),
+        name: t('chart.lowerLimit', { min, unit: ul }),
         yAxis: min,
         lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
         label: {
           position: isMobile ? 'insideStartTop' : 'insideEndTop',
-          formatter: isMobile ? t('chart.lowerShort', { min }) : t('chart.lowerValue', { min }),
+          formatter: isMobile ? t('chart.lowerShort', { min }) : t('chart.lowerValue', { min, unit: ul }),
           color: '#10b981',
           fontSize: isMobile ? 9 : 11,
           backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
@@ -449,12 +587,12 @@ function updateChartOptions() {
         },
       },
       {
-        name: t('chart.upperLimit', { max }),
+        name: t('chart.upperLimit', { max, unit: ul }),
         yAxis: max,
         lineStyle: { color: '#10b981', type: 'dashed', width: 1.5 },
         label: {
           position: isMobile ? 'insideStartTop' : 'insideEndTop',
-          formatter: isMobile ? t('chart.upperShort', { max }) : t('chart.upperValue', { max }),
+          formatter: isMobile ? t('chart.upperShort', { max }) : t('chart.upperValue', { max, unit: ul }),
           color: '#10b981',
           fontSize: isMobile ? 9 : 11,
           backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
@@ -465,22 +603,15 @@ function updateChartOptions() {
     );
   }
 
-  // MarkArea: Target range shaded band
   const markAreaData = showTargetRange.value
-    ? [
-        [
-          {
-            name: t('chart.targetBand'),
-            yAxis: activeTargetRange.value.min,
-            itemStyle: {
-              color: isDark ? 'rgba(16, 185, 129, 0.09)' : 'rgba(16, 185, 129, 0.08)',
-            },
-          },
-          {
-            yAxis: activeTargetRange.value.max,
-          },
-        ],
-      ]
+    ? [[
+        {
+          name: t('chart.targetBand'),
+          yAxis: Math.round(fromPgMl(activeTargetRange.value.min)),
+          itemStyle: { color: isDark ? 'rgba(16, 185, 129, 0.09)' : 'rgba(16, 185, 129, 0.08)' },
+        },
+        { yAxis: Math.round(fromPgMl(activeTargetRange.value.max)) },
+      ]]
     : [];
 
   const series: any[] = [];
@@ -494,7 +625,7 @@ function updateChartOptions() {
         yAxisIndex: 0,
         data: ciLowData,
         stack: '__ci',
-        smooth: true,
+        smooth: false,
         showSymbol: false,
         silent: true,
         lineStyle: { opacity: 0 },
@@ -507,7 +638,7 @@ function updateChartOptions() {
         yAxisIndex: 0,
         data: ciBandData,
         stack: '__ci',
-        smooth: true,
+        smooth: false,
         showSymbol: false,
         silent: true,
         lineStyle: { opacity: 0 },
@@ -517,30 +648,56 @@ function updateChartOptions() {
     );
   }
 
-  // Main E2 curve
+  // Uncalibrated reference curve when comparing
+  if (uncalData.length > 0) {
+    series.push({
+      id: 'uncalibrated',
+      name: t('chart.uncalibrated'),
+      type: 'line',
+      yAxisIndex: 0,
+      data: uncalData,
+      smooth: false,
+      showSymbol: false,
+      lineStyle: { width: 1.5, type: 'dotted', color: isDark ? '#94a3b8' : '#64748b' },
+      itemStyle: { color: isDark ? '#94a3b8' : '#64748b' },
+      z: 2,
+    });
+  }
+
+  // What-if hypothetical overlay curve
+  if (whatIfData.length > 0) {
+    series.push({
+      id: 'whatif',
+      name: t('whatif.seriesName'),
+      type: 'line',
+      yAxisIndex: 0,
+      data: whatIfData,
+      smooth: false,
+      showSymbol: false,
+      lineStyle: { width: 2.2, type: 'dashed', color: '#8b5cf6' },
+      itemStyle: { color: '#8b5cf6' },
+      z: 5,
+    });
+  }
+
+  // Main E2 curve (smooth: false avoids overshoot/artifacts at sharp spikes and causal step jumps)
   series.push({
+    id: 'e2_total',
     name: t('chart.totalE2'),
     type: 'line',
     yAxisIndex: 0,
     data: e2Data,
-    smooth: true,
+    smooth: false,
     showSymbol: false,
-    lineStyle: {
-      width: 2.5,
-      color: '#ec4899', // Pink
-    },
-    itemStyle: {
-      color: '#ec4899',
-    },
+    lineStyle: { width: 2.5, color: '#ec4899' },
+    itemStyle: { color: '#ec4899' },
     areaStyle: {
       color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-        { offset: 0, color: 'rgba(236, 72, 153, 0.28)' },
+        { offset: 0, color: 'rgba(236, 72, 153, 0.25)' },
         { offset: 1, color: 'rgba(236, 72, 153, 0.01)' },
       ]),
     },
     markPoint: {
-      symbol: 'pin',
-      symbolSize: isMobile ? 18 : 32,
       data: eventMarkPoints,
     },
     markLine: markLineData.length > 0 ? {
@@ -552,138 +709,85 @@ function updateChartOptions() {
       silent: true,
       data: markAreaData,
     } : undefined,
+    z: 4,
   });
 
-  // Breakdown routes (optional)
   if (showBreakdown.value) {
     series.push(
-      {
-        name: t('chart.sublingual'),
-        type: 'line',
-        yAxisIndex: 0,
-        data: slData,
-        smooth: true,
-        showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#db2777' },
-      },
-      {
-        name: t('chart.oral'),
-        type: 'line',
-        yAxisIndex: 0,
-        data: oralData,
-        smooth: true,
-        showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' },
-      },
-      {
-        name: t('chart.patch'),
-        type: 'line',
-        yAxisIndex: 0,
-        data: patchData,
-        smooth: true,
-        showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#06b6d4' },
-      },
-      {
-        name: t('chart.gel'),
-        type: 'line',
-        yAxisIndex: 0,
-        data: gelData,
-        smooth: true,
-        showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#10b981' },
-      },
-      {
-        name: t('chart.injection'),
-        type: 'line',
-        yAxisIndex: 0,
-        data: injData,
-        smooth: true,
-        showSymbol: false,
-        lineStyle: { width: 1.5, type: 'dashed', color: '#8b5cf6' },
-      }
+      { id: 'sl', name: t('chart.sublingual'), type: 'line', yAxisIndex: 0, data: slData, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#db2777' } },
+      { id: 'oral', name: t('chart.oral'), type: 'line', yAxisIndex: 0, data: oralData, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' } },
+      { id: 'patch', name: t('chart.patch'), type: 'line', yAxisIndex: 0, data: patchData, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#06b6d4' } },
+      { id: 'gel', name: t('chart.gel'), type: 'line', yAxisIndex: 0, data: gelData, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#10b981' } },
+      { id: 'inj', name: t('chart.injection'), type: 'line', yAxisIndex: 0, data: injData, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#8b5cf6' } },
     );
   }
 
-  // CPA curve (secondary y-axis)
-  if (showCpa.value) {
+  if (showCpaAxis) {
     series.push({
+      id: 'cpa',
       name: t('chart.cpa'),
       type: 'line',
       yAxisIndex: 1,
       data: cpaData,
-      smooth: true,
+      smooth: false,
       showSymbol: false,
-      lineStyle: {
-        width: 2.2,
-        color: '#6366f1', // Indigo
-      },
-      itemStyle: {
-        color: '#6366f1',
-      },
+      lineStyle: { width: 2.2, color: '#6366f1' },
+      itemStyle: { color: '#6366f1' },
       areaStyle: {
         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: 'rgba(99, 102, 241, 0.18)' },
+          { offset: 0, color: 'rgba(99, 102, 241, 0.16)' },
           { offset: 1, color: 'rgba(99, 102, 241, 0.0)' },
         ]),
       },
     });
   }
 
-  // dC/dt Rate curve (tertiary y-axis)
   if (showDcdt.value) {
     series.push({
+      id: 'dcdt',
       name: t('chart.rate'),
       type: 'line',
       yAxisIndex: 2,
       data: dcdtData,
-      smooth: true,
+      smooth: false,
       showSymbol: false,
-      lineStyle: {
-        width: 2.0,
-        color: '#06b6d4', // Cyan
-        type: 'solid',
-      },
-      itemStyle: {
-        color: '#06b6d4',
-      },
+      lineStyle: { width: 1.8, color: '#06b6d4' },
+      itemStyle: { color: '#06b6d4' },
       markLine: {
         silent: true,
         symbol: ['none', 'none'],
-        data: [
-          {
-            name: t('chart.equilibrium'),
-            yAxis: 0,
-            lineStyle: {
-              color: isDark ? 'rgba(6, 182, 212, 0.45)' : 'rgba(6, 182, 212, 0.55)',
-              type: 'dashed',
-              width: 1.2,
-            },
-            label: {
-              formatter: 'dC/dt = 0',
-              position: 'insideEndTop',
-              color: '#06b6d4',
-              fontSize: isMobile ? 9 : 10,
-              backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
-              padding: [2, 4],
-              borderRadius: 3,
-            },
+        data: [{
+          name: t('chart.equilibrium'),
+          yAxis: 0,
+          lineStyle: {
+            color: isDark ? 'rgba(6, 182, 212, 0.45)' : 'rgba(6, 182, 212, 0.55)',
+            type: 'dashed',
+            width: 1.2,
           },
-        ],
+          label: {
+            formatter: 'dC/dt = 0',
+            position: 'insideEndTop',
+            color: '#06b6d4',
+            fontSize: isMobile ? 9 : 10,
+            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
+            padding: [2, 4],
+            borderRadius: 3,
+          },
+        }],
       },
     });
   }
 
-  // 実測の採血値 (pg/mL)
-  const labData = props.labs
-    .filter((l) => l.timeH >= startH && l.timeH <= endH)
-    .map((l) => [Math.round(l.timeH * 3600 * 1000), Math.round(convertToPgMl(l.concValue, l.unit) * 10) / 10]);
-  if (labData.length > 0) {
+  const activeLabData = props.labs
+    .filter((l) => !l.excluded && l.timeH >= startH && l.timeH <= endH)
+    .map((l) => [Math.round(l.timeH * 3600 * 1000), uVal(convertToPgMl(l.concValue, l.unit))]);
+  if (activeLabData.length > 0) {
     series.push({
+      id: 'labs',
       name: t('lab.measuredE2'),
       type: 'scatter',
       yAxisIndex: 0,
-      data: labData,
+      data: activeLabData,
       symbol: 'diamond',
       symbolSize: isMobile ? 11 : 14,
       z: 10,
@@ -691,114 +795,132 @@ function updateChartOptions() {
     });
   }
 
-  const option: echarts.EChartsOption = {
+  const excludedLabData = props.labs
+    .filter((l) => l.excluded && l.timeH >= startH && l.timeH <= endH)
+    .map((l) => [Math.round(l.timeH * 3600 * 1000), uVal(convertToPgMl(l.concValue, l.unit))]);
+  if (excludedLabData.length > 0) {
+    series.push({
+      id: 'labs_excluded',
+      name: t('lab.excludedShort'),
+      type: 'scatter',
+      yAxisIndex: 0,
+      data: excludedLabData,
+      symbol: 'diamond',
+      symbolSize: isMobile ? 10 : 12,
+      z: 9,
+      itemStyle: { color: 'transparent', borderColor: isDark ? '#94a3b8' : '#64748b', borderWidth: 1.5 },
+    });
+  }
+
+  const legendNames = series.map((x: any) => x.name).filter((n: string) => !n.startsWith('__'));
+  const legendTopSpace = isMobile ? 34 : (showBreakdown.value || legendNames.length > 5 ? 50 : 32);
+  const axisTopSpace = showCpaAxis && showDcdt.value ? 36 : 16;
+
+  const option: echarts.EChartsCoreOption = {
     animation: false,
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
-      confine: true, // Prevent tooltip overflow on mobile screens
+      confine: true,
       axisPointer: {
         type: 'cross',
         crossStyle: { color: isDark ? '#64748b' : '#94a3b8' },
       },
-      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.97)',
       borderColor: isDark ? '#334155' : '#e2e8f0',
       borderWidth: 1,
       textStyle: { color: isDark ? '#f1f5f9' : '#0f172a', fontSize: isMobile ? 11 : 12 },
       formatter: (params: any) => {
         if (!Array.isArray(params) || params.length === 0) return '';
         const timestamp = params[0].value[0];
-        const dateStr = formatTimeH(timestamp / (3600 * 1000), 'yyyy-MM-dd HH:mm');
+        const dateStr = formatTimeH(timestamp / 3600000, 'yyyy-MM-dd HH:mm');
         const diffMs = timestamp - nowMs;
-        const diffHours = diffMs / (3600 * 1000);
+        const diffHours = diffMs / 3600000;
         const isNearNow = Math.abs(diffMs) < 6 * 60 * 1000;
         const isFuture = diffMs >= 6 * 60 * 1000;
 
         let badgeHtml = '';
         if (isNearNow) {
-          badgeHtml = `<span class="px-1.5 py-0.5 bg-rose-500 text-white rounded text-[10px] font-bold">${t('chart.now')}</span>`;
+          badgeHtml = `<span style="padding:1px 6px;background:#f43f5e;color:#fff;border-radius:4px;font-size:10px;font-weight:700;">${t('chart.now')}</span>`;
         } else if (isFuture) {
           const futureTag = diffHours < 24 ? `+${diffHours.toFixed(1)}h` : `+${(diffHours / 24).toFixed(1)}d`;
-          badgeHtml = `<span class="px-1.5 py-0.5 bg-indigo-500 text-white rounded text-[10px] font-bold">${t('chart.future', { tag: futureTag })}</span>`;
+          badgeHtml = `<span style="padding:1px 6px;background:#6366f1;color:#fff;border-radius:4px;font-size:10px;font-weight:700;">${t('chart.future', { tag: futureTag })}</span>`;
         }
 
         const pt = ptsMap.get(timestamp);
-        const dcdtVal = pt ? pt.e2Dcdt : sim.dCdtAt(timestamp / (3600 * 1000));
+        const dcdtVal = (pt ? pt.e2Dcdt : sim.dCdtAt(timestamp / 3600000)) * sf;
         const dcdtSign = dcdtVal > 0 ? '+' : '';
         const dcdtTrend = dcdtVal > 0.1
-          ? `<span style="color:#10b981;font-weight:bold;">${t('chart.rising')}</span>`
+          ? `<span style="color:#10b981;font-weight:700;">${t('chart.rising')}</span>`
           : dcdtVal < -0.1
-          ? `<span style="color:#f59e0b;font-weight:bold;">${t('chart.falling')}</span>`
-          : `<span style="color:#64748b;font-weight:bold;">${t('chart.balanced')}</span>`;
+          ? `<span style="color:#f59e0b;font-weight:700;">${t('chart.falling')}</span>`
+          : `<span style="color:${isDark ? '#94a3b8' : '#64748b'};font-weight:700;">${t('chart.balanced')}</span>`;
+
+        const divider = isDark ? 'rgba(51,65,85,0.8)' : 'rgba(226,232,240,0.9)';
+        const muted = isDark ? '#cbd5e1' : '#64748b';
 
         let html = `
-          <div class="flex items-center justify-between gap-3 text-xs mb-1.5 border-b border-slate-200/60 dark:border-slate-700/60 pb-1">
-            <span class="font-medium text-slate-500">${dateStr}</span>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid ${divider};">
+            <span style="font-weight:500;color:${muted};">${dateStr}</span>
             ${badgeHtml}
           </div>
         `;
         for (const item of params) {
-          if (String(item.seriesName).startsWith('__ci')) continue;
+          const id = String(item.seriesId ?? '');
+          if (id.startsWith('__')) continue;
           const val = item.value[1];
-          const unit = item.seriesName.includes('CPA')
-            ? 'ng/mL'
-            : item.seriesName.includes('dC/dt')
-            ? 'pg/mL·h'
-            : 'pg/mL';
+          const unit = id === 'cpa' ? 'ng/mL' : id === 'dcdt' ? `${ul}·h` : ul;
           html += `
-            <div class="flex items-center justify-between gap-4 text-xs py-0.5">
-              <span class="flex items-center gap-1.5">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;padding:1px 0;">
+              <span style="display:flex;align-items:center;gap:6px;">
                 <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};"></span>
                 <span>${item.seriesName}</span>
               </span>
-              <span class="font-bold">${val} ${unit}</span>
+              <span style="font-weight:700;font-variant-numeric:tabular-nums;">${val} ${unit}</span>
             </div>
           `;
         }
 
         if (pt && Number.isFinite(pt.e2Ci95Low)) {
           html += `
-            <div class="flex items-center justify-between gap-4 text-[11px] py-0.5 text-slate-500 dark:text-slate-400">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:11px;padding:2px 0;color:${muted};">
               <span>${t('lab.confidence')}</span>
-              <span class="font-bold font-mono">${pt.e2Ci95Low.toFixed(0)}–${pt.e2Ci95High.toFixed(0)} pg/mL</span>
+              <span style="font-weight:700;font-family:monospace;">${uFmt(pt.e2Ci95Low, 0)}–${uFmt(pt.e2Ci95High, 0)} ${ul}</span>
             </div>
           `;
         }
         html += `
-          <div class="flex items-center justify-between gap-4 text-[11px] pt-1 mt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-slate-500 dark:text-slate-400">
-            <span class="flex items-center gap-1">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:11px;padding-top:4px;margin-top:4px;border-top:1px solid ${divider};color:${muted};">
+            <span style="display:flex;align-items:center;gap:4px;">
               <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#06b6d4;"></span>
               <span>${t('chart.rateLabel')}</span>
             </span>
-            <span class="font-bold font-mono">${dcdtSign}${dcdtVal.toFixed(1)} pg/mL·h ${dcdtTrend}</span>
+            <span style="font-weight:700;font-family:monospace;">${dcdtSign}${dcdtVal.toFixed(1)} ${ul}·h ${dcdtTrend}</span>
           </div>
         `;
-
         return html;
       },
     },
     legend: {
-      data: series.map((x: any) => x.name).filter((n: string) => !n.startsWith('__')),
-      type: isMobile ? 'scroll' : 'plain',
+      data: legendNames,
+      type: 'scroll',
       top: 0,
       left: isMobile ? 'center' : undefined,
-      right: isMobile ? undefined : 16,
-      textStyle: {
-        color: isDark ? '#cbd5e1' : '#475569',
-        fontSize: isMobile ? 10 : 12,
-      },
+      right: isMobile ? undefined : 12,
+      textStyle: { color: isDark ? '#cbd5e1' : '#475569', fontSize: isMobile ? 10 : 12 },
+      pageIconColor: isDark ? '#cbd5e1' : '#475569',
+      pageTextStyle: { color: isDark ? '#94a3b8' : '#64748b' },
       icon: 'roundRect',
     },
     grid: {
-      left: isMobile ? 8 : '4%',
-      right: (showCpa.value && showDcdt.value)
-        ? (isMobile ? 48 : '7%')
-        : (showCpa.value || showDcdt.value)
-        ? (isMobile ? 28 : '5%')
-        : (isMobile ? 8 : '4%'),
-      // 右軸が2本 (CPA + dC/dt) のときは軸名を2段に積むため上余白を広げる
-      top: showCpa.value && showDcdt.value ? 74 : 48,
-      bottom: isMobile ? 32 : 60,
+      left: isMobile ? 8 : '3.5%',
+      right: (showCpaAxis && showDcdt.value)
+        ? (isMobile ? 54 : '7%')
+        : (showCpaAxis || showDcdt.value)
+        ? (isMobile ? 30 : '4.5%')
+        : (isMobile ? 8 : '3.5%'),
+      top: legendTopSpace + axisTopSpace,
+      bottom: isMobile ? 40 : 58,
       containLabel: true,
     },
     xAxis: {
@@ -808,7 +930,7 @@ function updateChartOptions() {
       axisLabel: {
         color: isDark ? '#94a3b8' : '#64748b',
         fontSize: isMobile ? 10 : 11,
-        hideOverlap: true, // 狭い画面で日時ラベルが重ならないよう間引く
+        hideOverlap: true,
         formatter: (val: number) => {
           const d = new Date(val);
           const hh = d.getHours().toString().padStart(2, '0');
@@ -820,66 +942,41 @@ function updateChartOptions() {
       },
       splitLine: {
         show: true,
-        lineStyle: {
-          color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(226, 232, 240, 0.8)',
-          type: 'dashed',
-        },
+        lineStyle: { color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(226, 232, 240, 0.8)', type: 'dashed' },
       },
     },
     yAxis: [
       {
         type: 'value',
-        name: isMobile ? 'E2 (pg/mL)' : t('chart.e2Axis'),
-        nameTextStyle: {
-          color: '#ec4899',
-          align: 'left',
-          fontSize: isMobile ? 10 : 12,
-          fontWeight: 'bold',
-        },
+        name: isMobile ? `E2 (${ul})` : t('chart.e2Axis', { unit: ul }),
+        nameTextStyle: { color: '#ec4899', align: 'left', fontSize: isMobile ? 10 : 12, fontWeight: 'bold' },
         position: 'left',
         axisLine: { show: true, lineStyle: { color: '#ec4899' } },
         axisLabel: { color: isDark ? '#94a3b8' : '#64748b', fontSize: isMobile ? 10 : 11 },
-        splitLine: {
-          show: true,
-          lineStyle: {
-            color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(226, 232, 240, 0.8)',
-          },
-        },
+        splitLine: { show: true, lineStyle: { color: isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(226, 232, 240, 0.8)' } },
       },
       {
         type: 'value',
         name: isMobile ? 'CPA (ng/mL)' : t('chart.cpaAxis'),
-        nameTextStyle: {
-          color: '#6366f1',
-          align: 'right',
-          fontSize: isMobile ? 10 : 12,
-          fontWeight: 'bold',
-        },
+        nameTextStyle: { color: '#6366f1', align: 'right', fontSize: isMobile ? 10 : 12, fontWeight: 'bold' },
         position: 'right',
-        show: showCpa.value,
+        show: showCpaAxis,
         axisLine: { show: true, lineStyle: { color: '#6366f1' } },
         axisLabel: { color: isDark ? '#94a3b8' : '#64748b', fontSize: isMobile ? 10 : 11 },
         splitLine: { show: false },
       },
       {
         type: 'value',
-        name: isMobile ? 'dC/dt' : t('chart.rateAxis'),
-        nameTextStyle: {
-          color: '#06b6d4',
-          align: 'right',
-          fontSize: isMobile ? 10 : 12,
-          fontWeight: 'bold',
-        },
+        name: isMobile ? 'dC/dt' : t('chart.rateAxis', { unit: ul }),
+        nameTextStyle: { color: '#06b6d4', align: 'right', fontSize: isMobile ? 10 : 12, fontWeight: 'bold' },
         position: 'right',
-        offset: showCpa.value ? (isMobile ? 36 : 58) : 0,
-        nameGap: showCpa.value ? 36 : 15,
+        offset: showCpaAxis ? (isMobile ? 38 : 58) : 0,
+        nameGap: showCpaAxis ? 34 : 15,
         show: showDcdt.value,
         axisLine: { show: true, lineStyle: { color: '#06b6d4' } },
         axisLabel: {
           color: isDark ? '#94a3b8' : '#64748b',
           fontSize: isMobile ? 9 : 11,
-          // 目盛り値は 0.2 / 5 / 50 のような「きりの良い値」なので、浮動小数点誤差だけ落として
-          // 必要な桁数をそのまま表示する (toFixed(0) だと小さい範囲で +1,+1,+0… と重複していた)
           formatter: (v: number) => {
             const s = String(Number(v.toFixed(6)));
             return v > 0 ? `+${s}` : s;
@@ -892,8 +989,10 @@ function updateChartOptions() {
       {
         type: 'slider',
         show: true,
-        bottom: isMobile ? 0 : 8,
-        height: isMobile ? 18 : 20,
+        start: zoomStart.value,
+        end: zoomEnd.value,
+        bottom: isMobile ? 2 : 8,
+        height: isMobile ? 24 : 20,
         borderColor: 'transparent',
         backgroundColor: isDark ? '#1e293b' : '#f1f5f9',
         fillerColor: isDark ? 'rgba(236, 72, 153, 0.25)' : 'rgba(236, 72, 153, 0.2)',
@@ -902,6 +1001,8 @@ function updateChartOptions() {
       },
       {
         type: 'inside',
+        start: zoomStart.value,
+        end: zoomEnd.value,
         zoomOnMouseWheel: !isMobile,
         moveOnMouseMove: !isMobile,
         moveOnMouseWheel: false,
@@ -937,9 +1038,11 @@ function exportImage() {
 watch(
   () => [
     props.simulator,
+    props.whatIfSimulator,
     props.labs,
     nowTimestamp.value,
     locale.value,
+    e2Unit.value,
     timeWindow.value,
     futureHours.value,
     showBreakdown.value,
@@ -952,25 +1055,13 @@ watch(
     customMax.value,
     showEventMarkers.value,
     showCi.value,
-    props.darkMode
+    showUncalibrated.value,
+    props.darkMode,
   ],
   () => {
     nextTick(() => {
       updateChartOptions();
     });
-  }
-);
-
-watch(
-  () => isSettingsOpen.value,
-  (open) => {
-    if (typeof document !== 'undefined') {
-      if (open) {
-        document.body.style.overflow = 'hidden';
-      } else {
-        document.body.style.overflow = '';
-      }
-    }
   }
 );
 
@@ -982,40 +1073,34 @@ onMounted(() => {
       resizeObserver = new ResizeObserver(() => handleResize());
       resizeObserver.observe(chartContainer.value);
     }
-    // Refresh current time every minute
-    timer = setInterval(() => {
-      nowTimestamp.value = Date.now();
-    }, 60000);
   });
 });
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer);
   window.removeEventListener('resize', handleResize);
   resizeObserver?.disconnect();
-  if (typeof document !== 'undefined') {
-    document.body.style.overflow = '';
-  }
+  teardownLightDismiss?.();
   chartInstance?.dispose();
 });
 </script>
 
 <template>
   <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 flex flex-col gap-3.5 sm:gap-4">
-    <!-- Toolbar: 表示範囲 + グラフ設定 + 書き出し だけを常時表示 -->
+    <!-- Toolbar -->
     <div class="flex flex-col gap-2">
       <div class="flex items-center gap-2">
         <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl flex-1 sm:flex-none min-w-0" role="radiogroup" :aria-label="t('chart.view')">
           <span class="hidden sm:flex text-xs font-semibold px-2 text-slate-500 dark:text-slate-400 items-center gap-1 shrink-0">
-            <Calendar class="w-3.5 h-3.5" /> {{ t('chart.view') }}
+            <Calendar class="w-3.5 h-3.5" aria-hidden="true" /> {{ t('chart.view') }}
           </span>
           <button
             v-for="opt in (['1d', '7d', '15d', '30d', 'all'] as const)"
             :key="opt"
+            type="button"
             role="radio"
             :aria-checked="timeWindow === opt"
             @click="timeWindow = opt"
-            class="flex-1 sm:flex-none sm:px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all text-center whitespace-nowrap"
+            class="flex-1 sm:flex-none sm:px-3.5 min-h-9 py-1.5 text-xs font-medium rounded-lg transition-colors text-center whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
             :class="timeWindow === opt
               ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-300 shadow-sm font-semibold'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
@@ -1024,38 +1109,52 @@ onUnmounted(() => {
           </button>
         </div>
         <button
-          @click="isSettingsOpen = true"
-          class="sm:ml-auto flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+          v-if="isZoomed"
+          type="button"
+          @click="resetZoom"
+          class="flex items-center gap-1 min-h-10 px-2.5 text-xs font-semibold rounded-xl border border-pink-200 dark:border-pink-800 text-pink-600 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-pink-950/40 shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+          :title="t('chart.resetZoom')"
+          :aria-label="t('chart.resetZoom')"
+        >
+          <RotateCcw class="w-3.5 h-3.5" aria-hidden="true" />
+          <span class="hidden sm:inline">{{ t('chart.resetZoom') }}</span>
+        </button>
+        <button
+          type="button"
+          @click="openSettings"
+          class="sm:ml-auto flex items-center gap-1.5 min-h-10 px-2.5 sm:px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
           :title="t('nav.chart')"
           :aria-label="t('nav.chart')"
         >
-          <SlidersHorizontal class="w-4 h-4" />
+          <SlidersHorizontal class="w-4 h-4" aria-hidden="true" />
           <span class="hidden sm:inline">{{ t('nav.chart') }}</span>
         </button>
         <button
+          type="button"
           @click="exportImage"
-          class="flex items-center justify-center h-9 w-9 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+          class="flex items-center justify-center min-h-10 min-w-10 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
           :title="t('chart.exportPng')"
           :aria-label="t('chart.exportPng')"
         >
-          <Download class="w-4 h-4" />
+          <Download class="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
-      <!-- 現在有効な設定の要約 (タップで設定シートを開く) -->
+      <!-- Active settings summary -->
       <button
-        @click="isSettingsOpen = true"
-        class="flex flex-wrap items-center gap-1.5 text-[11px] text-left"
+        type="button"
+        @click="openSettings"
+        class="flex flex-wrap items-center gap-1.5 text-[11px] text-left rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
         :aria-label="t('nav.chart')"
       >
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
-          <Clock class="w-3 h-3" /> {{ t('chart.forecast') }} {{ futureLabel(futureHours) }}
+          <Clock class="w-3 h-3" aria-hidden="true" /> {{ t('chart.forecast') }} {{ futureLabel(futureHours) }}
         </span>
         <span v-if="showTargetRange" class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-          {{ t('chart.target', { min: activeTargetRange.min, max: activeTargetRange.max }) }}
+          {{ t('chart.target', { min: uFmt(activeTargetRange.min, 0), max: uFmt(activeTargetRange.max, 0) }) }} {{ unitLabel }}
         </span>
         <span
-          v-for="tg in DISPLAY_TOGGLES.filter((x) => x.r.value)"
+          v-for="tg in DISPLAY_TOGGLES.filter((x) => x.r.value && (x.key !== 'cpa' || hasCpaEvents))"
           :key="tg.key"
           class="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
         >{{ t(tg.label) }}</span>
@@ -1066,166 +1165,158 @@ onUnmounted(() => {
     <div class="relative w-full h-[320px] sm:h-[460px]">
       <div ref="chartContainer" class="w-full h-full"></div>
 
-      <!-- Empty State Guide Overlay -->
       <div
         v-if="simulator.events.length === 0"
-        class="absolute inset-0 flex flex-col items-center justify-center bg-white/75 dark:bg-slate-900/80 backdrop-blur-[2px] rounded-2xl p-4 sm:p-6 text-center z-10"
+        class="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-slate-900/85 backdrop-blur-[2px] rounded-2xl p-4 sm:p-6 text-center z-10"
       >
         <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-pink-100 dark:bg-pink-900/40 text-pink-500 flex items-center justify-center mb-2.5 shadow-inner">
-          <Pill class="w-6 h-6 sm:w-7 sm:h-7" />
+          <Pill class="w-6 h-6 sm:w-7 sm:h-7" aria-hidden="true" />
         </div>
-        <h4 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
+        <h2 class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mb-1">
           {{ t('chart.empty') }}
-        </h4>
+        </h2>
         <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 leading-relaxed">
           {{ t('chart.emptyHint') }}
         </p>
         <div class="flex flex-wrap items-center justify-center gap-2">
           <button
+            type="button"
             @click="emit('openAdd')"
-            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-all flex items-center gap-1.5"
+            class="min-h-11 px-4 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors flex items-center gap-1.5"
           >
-            <Plus class="w-3.5 h-3.5" /> {{ t('chart.firstDose') }}
+            <Plus class="w-4 h-4" aria-hidden="true" /> {{ t('chart.firstDose') }}
           </button>
           <button
+            type="button"
             @click="emit('openImport')"
-            class="px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all flex items-center gap-1.5"
+            class="min-h-11 px-4 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors flex items-center gap-1.5"
           >
-            <Upload class="w-3.5 h-3.5" /> {{ t('chart.importEvents') }}
-          </button>
-          <button
-            @click="emit('loadExample')"
-            class="px-3 py-1.5 text-xs font-medium rounded-xl text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-all flex items-center gap-1"
-          >
-            <Sparkles class="w-3.5 h-3.5" /> {{ t('chart.demo') }}
+            <Upload class="w-4 h-4" aria-hidden="true" /> {{ t('chart.importEvents') }}
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Frequency Planning Guide Card (Clinical Trough & Re-dose Advice) -->
+    <!-- Frequency Planning Guide Card -->
     <div
-      v-if="simulator.events.length > 0"
+      v-if="simulator.events.length > 0 && !isArchivedView"
       class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 bg-gradient-to-r from-pink-50/70 via-indigo-50/50 to-slate-50/70 dark:from-pink-950/20 dark:via-indigo-950/20 dark:to-slate-800/40 rounded-xl border border-pink-100/80 dark:border-pink-900/40 text-xs shadow-sm"
     >
       <div class="flex items-start sm:items-center gap-2.5">
         <div class="w-6 h-6 rounded-lg bg-pink-100 dark:bg-pink-900/60 text-pink-600 dark:text-pink-300 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
-          <Sparkles class="w-3.5 h-3.5" />
+          <Sparkles class="w-3.5 h-3.5" aria-hidden="true" />
         </div>
-        <div class="text-slate-700 dark:text-slate-300 leading-relaxed">
-          <span class="font-bold text-slate-900 dark:text-slate-100 mr-1">{{ t('chart.trend') }}</span>
-          <template v-if="futurePlanning.peakFound">
-            <span>
-              <span v-html="peakSentenceHtml"></span>
-            </span>
-          </template>
-          <template v-if="futurePlanning.isCurrentlyBelow">
-            <span class="text-amber-600 dark:text-amber-400 font-semibold">
-              {{ t('chart.belowTarget', { cur: currentNowConcentration.e2.toFixed(1), min: futurePlanning.targetMin }) }}
-            </span>
-          </template>
-          <template v-else-if="futurePlanning.dropBelowH !== null">
-            <span>
-              <span v-html="dropSentenceHtml"></span>
-            </span>
-          </template>
-          <template v-else>
-            <span class="text-emerald-700 dark:text-emerald-300 font-medium">
-              {{ t('chart.stable', { h: futurePlanning.futureHours, min: futurePlanning.targetMin }) }}
-            </span>
-          </template>
+        <div class="text-slate-700 dark:text-slate-300 leading-relaxed flex flex-col gap-0.5">
+          <div>
+            <span class="font-bold text-slate-900 dark:text-slate-100 mr-1">{{ t('chart.trend') }}</span>
+            <span v-if="futurePlanning.peakFound" v-html="peakSentenceHtml"></span>
+          </div>
+          <div v-if="futurePlanning.isCurrentlyBelow" class="text-amber-700 dark:text-amber-400 font-semibold">
+            {{ t('chart.belowTarget', { cur: uFmt(futurePlanning.currentE2), min: uFmt(futurePlanning.targetMin, 0), unit: unitLabel }) }}
+          </div>
+          <div v-else-if="futurePlanning.dropBelowH !== null" v-html="dropSentenceHtml"></div>
+          <div v-else class="text-emerald-700 dark:text-emerald-300 font-medium">
+            {{ t('chart.stable', { h: futurePlanning.futureHours, min: uFmt(futurePlanning.targetMin, 0), unit: unitLabel }) }}
+          </div>
         </div>
       </div>
 
       <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-pink-100/60 dark:border-pink-900/30 flex-wrap">
         <span v-if="futurePlanning.peakFound" class="mr-1">
-          {{ t('chart.peak') }} <strong class="text-emerald-600 dark:text-emerald-400 font-bold">{{ futurePlanning.peakFutureE2.toFixed(0) }} pg/mL</strong>
+          {{ t('chart.peak') }} <strong class="text-emerald-600 dark:text-emerald-400 font-bold">{{ uFmt(futurePlanning.peakFutureE2, 0) }} {{ unitLabel }}</strong>
         </span>
         <span>{{ t('chart.trough') }}</span>
-        <span class="font-bold text-slate-800 dark:text-slate-200">{{ futurePlanning.minFutureE2.toFixed(1) }} pg/mL</span>
+        <span class="font-bold text-slate-800 dark:text-slate-200">{{ uFmt(futurePlanning.minFutureE2) }} {{ unitLabel }}</span>
         <span class="text-[10px] text-slate-400">({{ futurePlanning.minFutureFormatted }})</span>
       </div>
     </div>
 
     <!-- Active Window Stats Bar -->
-    <div v-if="windowStats" class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
-      <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.e2Average') }}</div>
-        <div class="text-sm sm:text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5">
-          {{ windowStats.e2Avg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
-        </div>
+    <div v-if="windowStats" class="space-y-1.5">
+      <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+        <span>{{ t('chart.statsScope') }}</span>
       </div>
-      <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.e2Extremes') }}</div>
-        <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
-          {{ windowStats.e2Max.toFixed(0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.e2Min.toFixed(0) }} <span class="text-[11px] font-normal text-slate-500">pg/mL</span>
+      <div
+        class="grid grid-cols-2 gap-2 sm:gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-2.5 sm:p-3 rounded-xl border border-slate-100 dark:border-slate-800 text-xs"
+        :class="hasCpaEvents ? 'sm:grid-cols-5' : 'sm:grid-cols-3'"
+      >
+        <div>
+          <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.e2Average') }}</div>
+          <div class="text-sm sm:text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5 tabular-nums">
+            {{ uFmt(windowStats.e2Avg) }} <span class="text-[11px] font-normal text-slate-500">{{ unitLabel }}</span>
+          </div>
         </div>
-      </div>
-      <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.cpaAverage') }}</div>
-        <div class="text-sm sm:text-base font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
-          {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
+        <div>
+          <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.e2Extremes') }}</div>
+          <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums">
+            {{ uFmt(windowStats.e2Max, 0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ uFmt(windowStats.e2Min, 0) }} <span class="text-[11px] font-normal text-slate-500">{{ unitLabel }}</span>
+          </div>
         </div>
-      </div>
-      <div>
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.cpaExtremes') }}</div>
-        <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5">
-          {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
-        </div>
-      </div>
-      <div class="col-span-2 sm:col-span-1">
-        <div class="text-slate-400 dark:text-slate-500 font-medium">{{ t('chart.rateExtremes') }}</div>
-        <div class="text-sm sm:text-base font-bold text-cyan-600 dark:text-cyan-400 mt-0.5 truncate">
-          {{ windowStats.dcdtMax > 0 ? '+' : '' }}{{ windowStats.dcdtMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.dcdtMin.toFixed(1) }} <span class="text-[10px] font-normal text-slate-500">/h</span>
+        <template v-if="hasCpaEvents">
+          <div>
+            <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.cpaAverage') }}</div>
+            <div class="text-sm sm:text-base font-bold text-indigo-600 dark:text-indigo-400 mt-0.5 tabular-nums">
+              {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
+            </div>
+          </div>
+          <div>
+            <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.cpaExtremes') }}</div>
+            <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums">
+              {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
+            </div>
+          </div>
+        </template>
+        <div :class="hasCpaEvents ? 'col-span-2 sm:col-span-1' : ''">
+          <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.rateExtremes') }}</div>
+          <div class="text-sm sm:text-base font-bold text-cyan-600 dark:text-cyan-400 mt-0.5 truncate tabular-nums">
+            {{ windowStats.dcdtMax > 0 ? '+' : '' }}{{ (windowStats.dcdtMax * scaleFactor).toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ (windowStats.dcdtMin * scaleFactor).toFixed(1) }} <span class="text-[10px] font-normal text-slate-500">/h</span>
+          </div>
         </div>
       </div>
     </div>
-
   </div>
 
-  <!-- Target Range Customization Modal / Bottom Sheet (Teleported to body to avoid overflow clipping on mobile) -->
+  <!-- Native modal dialog for chart settings -->
   <Teleport to="body">
-    <div
-      v-if="isSettingsOpen"
-      class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
-      @click.self="isSettingsOpen = false"
+    <dialog
+      ref="settingsDialog"
+      closedby="any"
+      aria-labelledby="chart-settings-title"
+      class="sheet-dialog"
     >
-      <div
-        class="bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-md p-5 sm:p-6 space-y-4 max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
-      >
-        <!-- Modal Header -->
+      <div class="sheet-inner">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 font-bold">
-              <SlidersHorizontal class="w-4 h-4" />
+              <SlidersHorizontal class="w-4 h-4" aria-hidden="true" />
             </div>
-            <div>
-              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">{{ t('nav.chart') }}</h3>
-            </div>
+            <h1 id="chart-settings-title" class="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">{{ t('nav.chart') }}</h1>
           </div>
           <button
-            @click="isSettingsOpen = false"
-            class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+            type="button"
+            @click="closeSettings"
+            :aria-label="t('entry.close')"
+            class="w-10 h-10 grid place-items-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
           >
-            <X class="w-5 h-5" />
+            <X class="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <!-- Modal Body (Scrollable) -->
-        <div class="space-y-5 overflow-y-auto pr-1 overscroll-contain">
-          <!-- 予測期間 -->
+        <div class="space-y-5 overflow-y-auto pr-1 overscroll-contain flex-1 min-h-0">
+          <!-- Forecast window -->
           <div class="space-y-2">
-            <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Clock class="w-3.5 h-3.5 text-indigo-500" /> {{ t('nav.forecast') }}
+            <div id="forecast-group-label" class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <Clock class="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" /> {{ t('nav.forecast') }}
             </div>
-            <div class="grid grid-cols-5 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl" role="radiogroup">
+            <div class="grid grid-cols-5 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl" role="radiogroup" aria-labelledby="forecast-group-label">
               <button
                 v-for="h in FUTURE_OPTIONS"
                 :key="h"
+                type="button"
                 role="radio"
                 :aria-checked="futureHours === h"
                 @click="futureHours = h"
-                class="py-1.5 text-xs font-medium rounded-lg transition-all"
+                class="min-h-9 py-1.5 text-xs font-medium rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
                 :class="futureHours === h
                   ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-sm font-bold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
@@ -1233,152 +1324,130 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- 表示項目 -->
+          <!-- Display toggles -->
           <div class="space-y-2">
             <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Layers class="w-3.5 h-3.5 text-pink-500" /> {{ t('nav.display') }}
+              <Layers class="w-3.5 h-3.5 text-pink-500" aria-hidden="true" /> {{ t('nav.display') }}
             </div>
             <div class="rounded-xl border border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
               <label
                 v-for="tg in DISPLAY_TOGGLES"
                 :key="tg.key"
-                class="flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer"
+                class="flex items-center justify-between gap-3 px-3 min-h-11 cursor-pointer"
               >
                 <span class="text-xs font-medium text-slate-700 dark:text-slate-200">{{ t(tg.label) }}</span>
                 <span class="relative inline-flex items-center">
                   <input type="checkbox" :checked="tg.r.value" @change="tg.r.value = !tg.r.value" class="sr-only peer" />
-                  <span class="w-9 h-5 bg-slate-200 rounded-full dark:bg-slate-700 peer-checked:bg-pink-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-pink-400"></span>
+                  <span class="w-9 h-5 bg-slate-200 rounded-full dark:bg-slate-700 peer-checked:bg-pink-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-pink-400"></span>
                 </span>
               </label>
             </div>
           </div>
 
-          <!-- 目標範囲 -->
-          <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 -mb-3">
-            <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-500" /> {{ t('nav.target') }}
-          </div>
-          <!-- Toggle switch -->
-          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <div>
-              <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{{ t('chart.enableTarget') }}</div>
-              <div class="text-[11px] text-slate-500">{{ t('chart.bandHint') }}</div>
+          <!-- Target range -->
+          <div class="space-y-2.5">
+            <div class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <SlidersHorizontal class="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" /> {{ t('nav.target') }}
             </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" v-model="showTargetRange" class="sr-only peer" />
-              <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 cursor-pointer">
+              <div>
+                <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{{ t('chart.enableTarget') }}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.bandHint') }}</div>
+              </div>
+              <span class="relative inline-flex items-center shrink-0">
+                <input type="checkbox" v-model="showTargetRange" class="sr-only peer" />
+                <span class="w-11 h-6 bg-slate-200 rounded-full dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-400"></span>
+              </span>
             </label>
-          </div>
 
-          <!-- Presets -->
-          <div class="space-y-2">
-            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">{{ t('chart.presets') }}</label>
-            
-            <label
-              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
-              :class="targetRangeMode === '100-200' 
-                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
-                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
-            >
-              <div class="flex items-center gap-2.5">
-                <input type="radio" value="100-200" v-model="targetRangeMode" class="text-emerald-600" />
+            <div class="space-y-2">
+              <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">{{ t('chart.presets') }}</span>
+              <label
+                v-for="preset in ([
+                  { v: '100-200', title: '100 ~ 200 pg/mL', hint: 'chart.standardHint' },
+                  { v: '50-150', title: '50 ~ 150 pg/mL', hint: 'chart.conservativeHint' },
+                  { v: '200-300', title: '200 ~ 300 pg/mL', hint: 'chart.monoHint' },
+                  { v: 'custom', title: t('chart.custom'), hint: 'chart.customHint' },
+                ] as const)"
+                :key="preset.v"
+                class="flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors"
+                :class="targetRangeMode === preset.v
+                  ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
+              >
+                <input type="radio" :value="preset.v" v-model="targetRangeMode" class="accent-emerald-600 w-4 h-4 shrink-0" />
                 <div>
-                  <div class="text-xs font-bold">100 ~ 200 pg/mL</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.standardHint') }}</div>
+                  <div class="text-xs font-bold">{{ preset.title }}</div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t(preset.hint) }}</div>
                 </div>
-              </div>
-            </label>
-
-            <label
-              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
-              :class="targetRangeMode === '50-150' 
-                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
-                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
-            >
-              <div class="flex items-center gap-2.5">
-                <input type="radio" value="50-150" v-model="targetRangeMode" class="text-emerald-600" />
-                <div>
-                  <div class="text-xs font-bold">50 ~ 150 pg/mL</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.conservativeHint') }}</div>
-                </div>
-              </div>
-            </label>
-
-            <label
-              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
-              :class="targetRangeMode === '200-300' 
-                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
-                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
-            >
-              <div class="flex items-center gap-2.5">
-                <input type="radio" value="200-300" v-model="targetRangeMode" class="text-emerald-600" />
-                <div>
-                  <div class="text-xs font-bold">200 ~ 300 pg/mL</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.monoHint') }}</div>
-                </div>
-              </div>
-            </label>
-
-            <label
-              class="flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all"
-              :class="targetRangeMode === 'custom' 
-                ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 shadow-sm' 
-                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'"
-            >
-              <div class="flex items-center gap-2.5">
-                <input type="radio" value="custom" v-model="targetRangeMode" class="text-emerald-600" />
-                <div>
-                  <div class="text-xs font-bold">{{ t('chart.custom') }}</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.customHint') }}</div>
-                </div>
-              </div>
-            </label>
-          </div>
-
-          <!-- Custom Inputs -->
-          <div v-if="targetRangeMode === 'custom'" class="space-y-1.5">
-            <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center gap-3">
-              <div class="flex-1">
-                <span class="text-[11px] font-semibold text-slate-500 block mb-1">{{ t('chart.min') }}</span>
-                <div class="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    v-model.number="customMin"
-                    class="w-full pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
-                  />
-                  <span class="absolute right-2 top-2 text-[10px] text-slate-400">pg/mL</span>
-                </div>
-              </div>
-              <span class="text-slate-400 pt-5">~</span>
-              <div class="flex-1">
-                <span class="text-[11px] font-semibold text-slate-500 block mb-1">{{ t('chart.max') }}</span>
-                <div class="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    v-model.number="customMax"
-                    class="w-full pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
-                  />
-                  <span class="absolute right-2 top-2 text-[10px] text-slate-400">pg/mL</span>
-                </div>
-              </div>
+              </label>
             </div>
-            <p v-if="(Number(customMin) || 0) >= (Number(customMax) || 0)" class="text-[11px] text-amber-600 dark:text-amber-400">
-              {{ t('chart.orderHint') }}
-            </p>
+
+            <div v-if="targetRangeMode === 'custom'" class="space-y-1.5">
+              <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center gap-3">
+                <label class="flex-1">
+                  <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">{{ t('chart.min') }}</span>
+                  <div class="relative">
+                    <input
+                      type="number"
+                      min="0"
+                      inputmode="decimal"
+                      v-model.number="customMin"
+                      class="w-full min-h-10 pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
+                    />
+                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none">pg/mL</span>
+                  </div>
+                </label>
+                <span class="text-slate-400 pt-5" aria-hidden="true">~</span>
+                <label class="flex-1">
+                  <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">{{ t('chart.max') }}</span>
+                  <div class="relative">
+                    <input
+                      type="number"
+                      min="0"
+                      inputmode="decimal"
+                      v-model.number="customMax"
+                      class="w-full min-h-10 pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
+                    />
+                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none">pg/mL</span>
+                  </div>
+                </label>
+              </div>
+              <p v-if="(Number(customMin) || 0) >= (Number(customMax) || 0)" class="text-[11px] text-amber-700 dark:text-amber-400">
+                {{ t('chart.orderHint') }}
+              </p>
+            </div>
           </div>
         </div>
 
-        <!-- Confirm Button -->
-        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+        <div class="pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
           <button
-            @click="isSettingsOpen = false"
-            class="w-full py-2.5 bg-pink-600 hover:bg-pink-700 active:bg-pink-800 text-white font-semibold text-xs sm:text-sm rounded-xl shadow transition-all flex items-center justify-center gap-1.5"
+            type="button"
+            @click="closeSettings"
+            class="w-full min-h-11 py-2.5 bg-pink-600 hover:bg-pink-700 active:bg-pink-800 text-white font-semibold text-xs sm:text-sm rounded-xl shadow transition-colors flex items-center justify-center gap-1.5"
           >
-            <Check class="w-4 h-4" /> {{ t('nav.done') }}
+            <Check class="w-4 h-4" aria-hidden="true" /> {{ t('nav.done') }}
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   </Teleport>
 </template>
+
+<style scoped>
+.sheet-dialog {
+  @apply bg-transparent text-slate-900 dark:text-slate-100 p-0 w-full max-w-md max-h-[92dvh] sm:max-h-[90dvh] m-auto;
+}
+.sheet-inner {
+  @apply bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-6 flex flex-col gap-4 max-h-[90dvh] overflow-hidden;
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+@media (max-width: 639px) {
+  .sheet-dialog {
+    @apply max-w-none m-0 mt-auto;
+  }
+  .sheet-inner {
+    @apply rounded-b-none border-x-0 border-b-0 max-h-[92dvh];
+  }
+}
+</style>

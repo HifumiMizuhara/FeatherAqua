@@ -2,11 +2,13 @@ export interface DoseEventExtras {
   patchInstanceId?: string;
   patchRemovalFor?: string;
   releaseRateUGPerDay?: number;
+  plannedWearHours?: number;
   sublingualTheta?: number;
   sublingualTier?: number;
   areaCm2?: number;
   gelSite?: number | string; // 0: arm/trunk, 1: thigh, 2: scrotal
   site?: string;
+  note?: string;
   [key: string]: any;
 }
 
@@ -20,6 +22,39 @@ export interface DoseEvent {
   extras?: DoseEventExtras;
 }
 
+export interface GelProduct {
+  id: string;
+  name: string;
+  mgPerUnit: number;
+  unitLabel: string; // e.g. 'pump' | 'sachet' | custom
+  defaultSite?: number;
+  defaultAreaCm2?: number;
+}
+
+export interface RoutineEntryTemplate {
+  route: string;
+  ester: string;
+  doseMG: number;
+  extras: DoseEventExtras;
+}
+
+export interface Routine {
+  id: string;
+  label: string;
+  entries: RoutineEntryTemplate[];
+  intervalHours: number;
+  startTimeH: number;
+  enabled: boolean;
+}
+
+export interface SymptomLog {
+  id: string;
+  timeH: number;
+  mood: number; // 1-5
+  tags: string[];
+  note?: string;
+}
+
 export interface RouteBreakdown {
   total_pg_ml: number;
   injection_pg_ml: number;
@@ -27,7 +62,6 @@ export interface RouteBreakdown {
   gel_pg_ml: number;
   oral_pg_ml: number;
   sublingual_pg_ml: number;
-  /** 内因性ベースライン E2 (校正時のみ非 0) */
   baseline_pg_ml: number;
   cpa_ng_ml: number;
 }
@@ -44,9 +78,7 @@ export interface SimPoint {
   e2Oral: number;
   e2Sublingual: number;
   e2Dcdt: number;
-  /** 内因性ベースライン E2 (pg/mL) */
   e2Baseline: number;
-  /** 校正時の信頼区間 (校正なしは NaN) */
   e2Ci95Low: number;
   e2Ci95High: number;
   e2Ci68Low: number;
@@ -58,11 +90,12 @@ export interface FullHRTJson {
   schemaVersion?: number;
   events: DoseEvent[];
   labResults?: any[];
-  gelProducts?: any[];
+  gelProducts?: GelProduct[];
+  symptomLogs?: SymptomLog[];
   settings?: Record<string, any>;
   [key: string]: any;
 }
 
 export type TimeWindowOption = '1d' | '7d' | '15d' | '30d' | 'all' | 'custom';
 
-export type { LabResult, CalibrationMode, CalibrationModel } from '../pk/calibration';
+export type { LabResult, LabBiomarkers, LabAssay, CalibrationMode, CalibrationModel } from '../pk/calibration';

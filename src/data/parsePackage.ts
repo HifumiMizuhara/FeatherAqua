@@ -1,6 +1,6 @@
 import { repairPackage } from './repairPackage';
 import { template } from './doseEntry';
-import type { FullHRTJson, DoseEvent, LabResult } from '../types';
+import type { FullHRTJson, DoseEvent, LabResult, GelProduct, Routine, SymptomLog } from '../types';
 import { ROUTE_ALLOWED_ESTERS } from '../types/routes';
 import { normalizeRoute } from '../pk/pk_model';
 import { isCalibrationModel } from '../pk/calibration';
@@ -42,10 +42,10 @@ function dose(value: unknown, path: string, seen: Set<string>): DoseEvent {
   const doseMG = numeric(e.doseMG, path + '.doseMG');
   const extras = e.extras === undefined ? {} : { ...object(e.extras, path + '.extras') };
   if (extras.areaCM2 !== undefined && extras.areaCm2 === undefined) extras.areaCm2 = extras.areaCM2;
-  for (const key of ['releaseRateUGPerDay', 'areaCm2']) {
+  for (const key of ['releaseRateUGPerDay', 'areaCm2', 'plannedWearHours']) {
     if (key in extras) extras[key] = numeric(extras[key], path + '.extras.' + key, true);
   }
-  for (const key of ['patchRemovalFor', 'patchInstanceId']) {
+  for (const key of ['patchRemovalFor', 'patchInstanceId', 'note']) {
     if (key in extras && typeof extras[key] !== 'string') throw Error(path + '.extras.' + key);
   }
   if ('gelSite' in extras) {
@@ -69,6 +69,53 @@ function dose(value: unknown, path: string, seen: Set<string>): DoseEvent {
   return { ...e, id, route, ester, timeH, doseMG, weightKG, extras };
 }
 
+function parseGelProduct(value: unknown, path: string, seen: Set<string>): GelProduct {
+  const g = object(value, path);
+  const id = uniqueId(g.id, seen, path + '.id');
+  if (typeof g.name !== 'string' || !g.name.trim()) throw Error(path + '.name');
+  const mgPerUnit = numeric(g.mgPerUnit, path + '.mgPerUnit', true);
+  if (typeof g.unitLabel !== 'string' || !g.unitLabel.trim()) throw Error(path + '.unitLabel');
+  const out: GelProduct = { id, name: g.name.trim(), mgPerUnit, unitLabel: g.unitLabel.trim() };
+  if (g.defaultSite !== undefined) {
+    const site = numeric(g.defaultSite, path + '.defaultSite');
+    if (![0, 1, 2].includes(site)) throw Error(path + '.defaultSite');
+    out.defaultSite = site;
+  }
+  if (g.defaultAreaCm2 !== undefined) out.defaultAreaCm2 = numeric(g.defaultAreaCm2, path + '.defaultAreaCm2', true);
+  return out;
+}
+
+function parseRoutine(value: unknown, path: string, seen: Set<string>): Routine {
+  const r = object(value, path);
+  const id = uniqueId(r.id, seen, path + '.id');
+  if (typeof r.label !== 'string') throw Error(path + '.label');
+  const intervalHours = numeric(r.intervalHours, path + '.intervalHours', true);
+  const startTimeH = time(r.startTimeH, path + '.startTimeH');
+  if (typeof r.enabled !== 'boolean') throw Error(path + '.enabled');
+  if (!Array.isArray(r.entries) || !r.entries.length) throw Error(path + '.entries');
+  const entries = r.entries.map((row, j) =>
+    template(dose({ ...object(row, `${path}.entries[${j}]`), id: 'template', timeH: 0, weightKG: 60 }, `${path}.entries[${j}]`, new Set()))
+  );
+  return { id, label: r.label, entries, intervalHours, startTimeH, enabled: r.enabled };
+}
+
+function parseSymptomLog(value: unknown, path: string, seen: Set<string>): SymptomLog {
+  const s = object(value, path);
+  const id = uniqueId(s.id, seen, path + '.id');
+  const timeH = time(s.timeH, path + '.timeH');
+  const mood = numeric(s.mood, path + '.mood');
+  if (!Number.isInteger(mood) || mood < 1 || mood > 5) throw Error(path + '.mood');
+  if (!Array.isArray(s.tags) || s.tags.some((t) => typeof t !== 'string')) throw Error(path + '.tags');
+  const out: SymptomLog = { id, timeH, mood, tags: s.tags as string[] };
+  if (s.note !== undefined) {
+    if (typeof s.note !== 'string') throw Error(path + '.note');
+    out.note = s.note;
+  }
+  return out;
+}
+
+const BIOMARKER_NUM_KEYS = ['t', 'lh', 'fsh', 'shbg', 'prl', 'e1', 'alt', 'ast'] as const;
+
 export function parsePackage(text: string, repairs: string[] = []): FullHRTJson {
   let parsed: unknown;
   try { parsed = JSON.parse(text.trim()); } catch { throw Error('JSON'); }
@@ -86,6 +133,8 @@ export function parsePackage(text: string, repairs: string[] = []): FullHRTJson 
   if (data.schemaVersion !== undefined && data.schemaVersion !== 1) throw Error('schemaVersion');
   if (!Array.isArray(data.events)) throw Error('events');
   if (data.labResults !== undefined && !Array.isArray(data.labResults)) throw Error('labResults');
+  if (data.gelProducts !== undefined && !Array.isArray(data.gelProducts)) throw Error('gelProducts');
+  if (data.symptomLogs !== undefined && !Array.isArray(data.symptomLogs)) throw Error('symptomLogs');
   const settings = data.settings === undefined ? {} : object(data.settings, 'settings');
   if (settings.doseFavorites !== undefined) {
     if (!Array.isArray(settings.doseFavorites)) throw Error('settings.doseFavorites');
@@ -98,6 +147,11 @@ export function parsePackage(text: string, repairs: string[] = []): FullHRTJson 
       });
     });
   }
+  if (settings.routines !== undefined) {
+    if (!Array.isArray(settings.routines)) throw Error('settings.routines');
+    const routineIds = new Set<string>();
+    settings.routines = settings.routines.map((r, i) => parseRoutine(r, `settings.routines[${i}]`, routineIds));
+  }
   const c = settings.calibration === undefined ? {} : object(settings.calibration, 'settings.calibration');
   if (c.enabled !== undefined && typeof c.enabled !== 'boolean') throw Error('settings.calibration.enabled');
   for (const model of [c.model, settings.calibrationModel]) {
@@ -109,6 +163,8 @@ export function parsePackage(text: string, repairs: string[] = []): FullHRTJson 
 
   const eventIds = new Set<string>();
   const labIds = new Set<string>();
+  const gelIds = new Set<string>();
+  const symptomIds = new Set<string>();
   const errors: string[] = [];
   function rows<T>(items: unknown[], parse: (item: unknown, index: number) => T): T[] {
     const result: T[] = [];
@@ -127,8 +183,40 @@ export function parsePackage(text: string, repairs: string[] = []): FullHRTJson 
     const concValue = numeric(lab.concValue, path + '.concValue', true);
     const unit = lab.unit;
     if (unit !== 'pg/ml' && unit !== 'pmol/l') throw Error(path + '.unit');
-    return { ...lab, id, timeH, concValue, unit };
+    if (lab.excluded !== undefined && typeof lab.excluded !== 'boolean') throw Error(path + '.excluded');
+    if (lab.assay !== undefined && lab.assay !== 'lcms' && lab.assay !== 'eclia' && lab.assay !== 'other') {
+      throw Error(path + '.assay');
+    }
+    if (lab.note !== undefined && typeof lab.note !== 'string') throw Error(path + '.note');
+    let biomarkers: LabResult['biomarkers'];
+    if (lab.biomarkers !== undefined) {
+      const bm = object(lab.biomarkers, path + '.biomarkers');
+      const parsedBm: Record<string, unknown> = {};
+      for (const k of BIOMARKER_NUM_KEYS) {
+        if (bm[k] !== undefined) parsedBm[k] = numeric(bm[k], `${path}.biomarkers.${k}`, false);
+      }
+      if (bm.tUnit !== undefined) {
+        if (bm.tUnit !== 'ng/dl' && bm.tUnit !== 'nmol/l' && bm.tUnit !== 'ng/ml') {
+          throw Error(`${path}.biomarkers.tUnit`);
+        }
+        parsedBm.tUnit = bm.tUnit;
+      }
+      biomarkers = parsedBm as LabResult['biomarkers'];
+    }
+    const result: LabResult = { ...lab, id, timeH, concValue, unit };
+    if (biomarkers !== undefined) result.biomarkers = biomarkers;
+    return result;
   });
+  const gelProducts = data.gelProducts !== undefined
+    ? rows(data.gelProducts, (item, i) => parseGelProduct(item, `gelProducts[${i}]`, gelIds))
+    : undefined;
+  const symptomLogs = data.symptomLogs !== undefined
+    ? rows(data.symptomLogs, (item, i) => parseSymptomLog(item, `symptomLogs[${i}]`, symptomIds))
+    : undefined;
+
   if (errors.length) throw Error(errors.join('\n'));
-  return { format: 'transmtf-hrt-tracker', schemaVersion: 1, ...data, events, labResults, settings };
+  const output: FullHRTJson = { format: 'transmtf-hrt-tracker', schemaVersion: 1, ...data, events, labResults, settings };
+  if (gelProducts !== undefined) output.gelProducts = gelProducts;
+  if (symptomLogs !== undefined) output.symptomLogs = symptomLogs;
+  return output;
 }

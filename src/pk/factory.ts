@@ -56,6 +56,7 @@ export function createSimulator(
   calib: CalibrationSettings = DEFAULT_CALIBRATION
 ): PkSimulator {
   const sim = new PkSimulator(events);
-  if (calib.enabled && labs.length > 0) sim.setCalibration(labs, calib.mode, calib.model);
+  const activeLabs = labs.filter((l) => !l.excluded);
+  if (calib.enabled && activeLabs.length > 0) sim.setCalibration(activeLabs, calib.mode, calib.model);
   return sim;
 }

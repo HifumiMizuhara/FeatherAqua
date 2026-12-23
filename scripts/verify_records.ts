@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
-import { DEFAULT_HRT_DATA } from '../src/data/defaultData';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parsePackage } from '../src/data/parsePackage';
+import { mergePackages } from '../src/data/mergePackage';
 import { useRecords, emptyPackage } from '../src/data/records';
 import { PkSimulator } from '../src/pk/pk_model';
+import { createSimulator } from '../src/pk/factory';
 import { windowStats } from '../src/pk/windowStats';
 
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const EXAMPLE_DATA = JSON.parse(fs.readFileSync(path.join(rootDir, 'example.json'), 'utf-8'));
+
 const parse = (obj: unknown) => parsePackage(JSON.stringify(obj));
-const sample = parse(DEFAULT_HRT_DATA);
+const sample = parse(EXAMPLE_DATA);
 assert.equal(sample.events.length, 90);
 assert.deepEqual(parse(sample), sample);
 const dose = { id: 'd1', timeH: 100.2, route: 'sublingual', ester: 'EV', doseMG: 1, weightKG: 60 };
@@ -74,15 +81,19 @@ const storage = () => ({
   },
 });
 const records = useRecords(storage);
-records.demo.value = sample;
-records.current.value = emptyPackage();
+records.syncFromStorage(JSON.stringify(sample));
 assert.equal(writes, 0);
-records.demo.value = null;
+assert.deepEqual(records.current.value, sample);
+assert.equal(records.syncNotice.value, 'synced');
+records.syncFromStorage(JSON.stringify(actual));
+assert.equal(writes, 0);
 assert.deepEqual(records.current.value, actual);
 blocked = true;
 records.current.value = sample;
 assert.equal(records.status.value, 'unsaved');
 assert.deepEqual(JSON.parse(stored), actual);
+records.syncFromStorage(JSON.stringify(emptyPackage()));
+assert.equal(records.syncNotice.value, 'conflict');
 blocked = false;
 records.save();
 assert.equal(records.status.value, 'saved');
@@ -106,6 +117,64 @@ assert.deepEqual(JSON.parse(stored), recovered);
 assert.equal(migrated.repairs.value.length, 0);
 assert.equal(useRecords(() => { throw Error('denied'); }).status.value, 'loadFailed');
 
+// Excluded lab results, biomarkers, patch plannedWearHours, routines, gelProducts, symptomLogs & mergePackages
+const excludedLab = { ...lab, excluded: true };
+const withExcluded = parse({ events: [dose], labResults: [excludedLab] });
+assert.equal(withExcluded.labResults?.[0].excluded, true);
+assert.throws(() => parse({ events: [dose], labResults: [{ ...lab, excluded: 'yes' }] }), /excluded/);
+const calSim = createSimulator([dose], [excludedLab], { enabled: true, model: 'ekf', mode: 'causal' });
+assert.equal(calSim.getCalibration(), null);
+
+const extendedPkg = parse({
+  events: [{
+    id: 'p1', route: 'patchApply', ester: 'E2', timeH: 200, doseMG: 0, weightKG: 60,
+    extras: { releaseRateUGPerDay: 50, plannedWearHours: 48, note: 'left abdomen' },
+  }],
+  labResults: [{
+    id: 'lx', timeH: 250, concValue: 180, unit: 'pg/ml', assay: 'lcms', note: 'trough',
+    biomarkers: { t: 22, tUnit: 'ng/dl', lh: 0.4, fsh: 0.2, shbg: 60 },
+  }],
+  gelProducts: [{ id: 'g1', name: 'MyGel', mgPerUnit: 0.75, unitLabel: 'pump', defaultSite: 0, defaultAreaCm2: 750 }],
+  symptomLogs: [{ id: 's1', timeH: 251, mood: 4, tags: ['calm'], note: 'good' }],
+  settings: {
+    routines: [{
+      id: 'r1', label: 'Morning SL', intervalHours: 12, startTimeH: 200, enabled: true,
+      entries: [{ route: 'sublingual', ester: 'EV', doseMG: 1, extras: { sublingualTier: 2 } }],
+    }],
+  },
+});
+assert.equal(extendedPkg.events[0].extras?.plannedWearHours, 48);
+assert.equal(extendedPkg.events[0].extras?.note, 'left abdomen');
+assert.equal(extendedPkg.labResults?.[0].assay, 'lcms');
+assert.equal(extendedPkg.labResults?.[0].biomarkers?.t, 22);
+assert.equal(extendedPkg.gelProducts?.length, 1);
+assert.equal(extendedPkg.symptomLogs?.length, 1);
+assert.equal(extendedPkg.settings?.routines?.length, 1);
+assert.throws(() => parse({
+  events: [{ id: 'pbad', route: 'patchApply', ester: 'E2', timeH: 200, doseMG: 0, weightKG: 60, extras: { releaseRateUGPerDay: 50, plannedWearHours: 0 } }],
+}), /plannedWearHours/);
+
+const merged = mergePackages(
+  { ...extendedPkg },
+  {
+    ...extendedPkg,
+    events: [
+      extendedPkg.events[0], // duplicate id
+      { ...dose, id: 'new_dose', timeH: 300 },
+    ],
+    labResults: [
+      extendedPkg.labResults![0], // duplicate id
+      { ...lab, id: 'new_lab', timeH: 310 },
+    ],
+  }
+);
+assert.equal(merged.stats.eventsAdded, 1);
+assert.equal(merged.stats.eventsSkipped, 1);
+assert.equal(merged.stats.labsAdded, 1);
+assert.equal(merged.stats.labsSkipped, 1);
+assert.equal(merged.merged.events.length, 2);
+assert.equal(merged.merged.labResults?.length, 2);
+
 const sim = new PkSimulator([dose]);
 const stats = windowStats(sim, [], 90, 124)!;
 assert.deepEqual(stats, windowStats(sim, [], 0, 124));
@@ -117,4 +186,4 @@ const peak = Math.max(...fine.map(p => p.e2Total));
 assert.ok(Math.abs(stats.e2Max / peak - 1) < 0.01);
 const avg = fine.reduce((sum, p) => sum + p.e2Total, 0) / fine.length;
 assert.ok(Math.abs(stats.e2Avg / avg - 1) < 0.01);
-console.log('Import, storage, demo isolation and window statistics verified.');
+console.log('Import, storage, cross-tab sync, excluded labs and window statistics verified.');

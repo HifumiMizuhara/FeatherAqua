@@ -1,8 +1,8 @@
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PkSimulator } from '../src/pk/pk_model';
-import { DEFAULT_HRT_DATA } from '../src/data/defaultData';
 import { DoseEvent } from '../src/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -109,7 +109,8 @@ print(json.dumps({
 const pyExRaw = runPython(pyExScript);
 const pyEx = JSON.parse(pyExRaw.trim());
 
-const tsSimEx = new PkSimulator(DEFAULT_HRT_DATA.events);
+const exampleData = JSON.parse(fs.readFileSync(path.join(rootDir, 'example.json'), 'utf-8'));
+const tsSimEx = new PkSimulator(exampleData.events);
 const tsBd = tsSimEx.breakdownAt(pyEx.t_last);
 
 const compareKeys = [

@@ -2,24 +2,32 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import type { FullHRTJson } from '../types';
 import { parsePackage } from './parsePackage';
 
-const STORAGE_KEY = 'featheraqua_hrt_user_data_v2';
+export const STORAGE_KEY = 'featheraqua_hrt_user_data_v2';
+
 export function emptyPackage(): FullHRTJson {
   return { format: 'transmtf-hrt-tracker', schemaVersion: 1, events: [], settings: {} };
 }
 
-export function useRecords(storage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
+export function useRecords(
+  storage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage
+) {
   const personal = shallowRef(emptyPackage());
-  const demo = shallowRef<FullHRTJson | null>(null);
   const status = ref<'ready' | 'saved' | 'unsaved' | 'loadFailed'>('ready');
   const repairs = shallowRef<string[]>([]);
   const loadError = ref('');
+  const syncNotice = ref<'synced' | 'conflict' | null>(null);
+  const lastSavedAt = ref<number>(0);
   let unreadable: string | null = null;
+  let lastSavedRaw: string | null = null;
+  let suppressSave = false;
+
   try {
     unreadable = storage().getItem(STORAGE_KEY);
     if (unreadable !== null) {
       const changes: string[] = [];
       personal.value = parsePackage(unreadable, changes);
       repairs.value = changes;
+      lastSavedRaw = unreadable;
       unreadable = null;
       status.value = 'saved';
     }
@@ -29,11 +37,15 @@ export function useRecords(storage: () => Pick<Storage, 'getItem' | 'setItem'> =
   }
 
   function save() {
-    if (status.value === 'loadFailed') return;
+    if (suppressSave || status.value === 'loadFailed') return;
     try {
-      storage().setItem(STORAGE_KEY, JSON.stringify(personal.value));
+      const serialized = JSON.stringify(personal.value);
+      storage().setItem(STORAGE_KEY, serialized);
+      lastSavedRaw = serialized;
+      lastSavedAt.value = Date.now();
       status.value = 'saved';
       repairs.value = [];
+      syncNotice.value = null;
     } catch {
       status.value = 'unsaved';
     }
@@ -41,19 +53,42 @@ export function useRecords(storage: () => Pick<Storage, 'getItem' | 'setItem'> =
   watch(personal, save, { flush: 'sync' });
 
   const current = computed({
-    get: () => demo.value ?? personal.value,
+    get: () => personal.value,
     set(value: FullHRTJson) {
-      if (demo.value) demo.value = value;
-      else personal.value = value;
+      personal.value = value;
     },
   });
+
   // Only an explicitly confirmed import may replace unreadable storage.
   function importRecords(pkg: FullHRTJson) {
-    if (!demo.value && status.value === 'loadFailed' && unreadable !== null) {
+    if (status.value === 'loadFailed' && unreadable !== null) {
       status.value = 'ready';
       loadError.value = '';
     }
     current.value = { ...pkg };
   }
-  return { current, demo, status, save, unreadable, repairs, loadError, importRecords };
+
+  /** Apply an update written by another browser tab without overwriting unsaved local edits. */
+  function syncFromStorage(raw: string | null) {
+    if (raw === lastSavedRaw) return;
+    if (status.value === 'unsaved' || status.value === 'loadFailed') {
+      syncNotice.value = 'conflict';
+      return;
+    }
+    try {
+      const next = raw === null ? emptyPackage() : parsePackage(raw, []);
+      lastSavedRaw = raw;
+      suppressSave = true;
+      personal.value = next;
+      suppressSave = false;
+      status.value = raw === null ? 'ready' : 'saved';
+      repairs.value = [];
+      syncNotice.value = 'synced';
+    } catch {
+      suppressSave = false;
+      syncNotice.value = 'conflict';
+    }
+  }
+
+  return { current, status, save, unreadable, repairs, loadError, syncNotice, lastSavedAt, importRecords, syncFromStorage };
 }

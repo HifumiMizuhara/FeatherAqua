@@ -1,6 +1,8 @@
 import type { DoseEvent, DoseEventExtras } from '../types';
 import { findPatchRemoval, getPatchInstanceId, isScrotalEvent, normalizeRoute } from '../pk/pk_model';
 
+export const DEFAULT_PATCH_WEAR_HOURS = 48;
+
 export interface Entry {
   route: string;
   ester: string;
@@ -16,14 +18,14 @@ export const presets = [
   entry('sublingual', 'EV', 1, { sublingualTier: 2 }),
   entry('sublingual', 'EV', 0.5, { sublingualTier: 2 }),
   entry('oral', 'EV', 2), entry('oral', 'CPA', 12.5),
-  entry('patchApply', 'E2', 0, { releaseRateUGPerDay: 50 }),
+  entry('patchApply', 'E2', 0, { releaseRateUGPerDay: 50, plannedWearHours: DEFAULT_PATCH_WEAR_HOURS }),
   entry('patchRemove', 'E2', 0),
   entry('gel', 'E2', 1.5, { gelSite: 0, areaCm2: 750 }),
   entry('gel', 'E2', 0.5, { gelSite: 2, areaCm2: 50 }),
   entry('injection', 'EV', 5), entry('injection', 'EC', 5),
 ];
 
-// Templates never carry event IDs, dates, weights or patch associations.
+// Templates never carry event IDs, dates, weights, notes or patch associations.
 export function template(e: DoseEvent | Entry): Entry {
   const route = normalizeRoute(e.route);
   const x = e.extras ?? {};
@@ -36,8 +38,11 @@ export function template(e: DoseEvent | Entry): Entry {
     const scrotal = isScrotalEvent(e);
     extras.gelSite = scrotal ? 2 : (Number(site) === 1 || site === 'thigh' ? 1 : 0);
     extras.areaCm2 = x.areaCm2 ?? x.areaCM2 ?? (scrotal ? 50 : 750);
-  } else if (route === 'patchApply' && x.releaseRateUGPerDay != null) {
-    extras.releaseRateUGPerDay = x.releaseRateUGPerDay;
+  } else if (route === 'patchApply') {
+    if (x.releaseRateUGPerDay != null) extras.releaseRateUGPerDay = x.releaseRateUGPerDay;
+    if (x.plannedWearHours != null && Number.isFinite(Number(x.plannedWearHours)) && Number(x.plannedWearHours) > 0) {
+      extras.plannedWearHours = Number(x.plannedWearHours);
+    }
   }
   return entry(route, e.ester, route === 'patchRemove' || extras.releaseRateUGPerDay ? 0 : e.doseMG, extras);
 }
@@ -79,8 +84,17 @@ export function duplicateExists(events: DoseEvent[], batch: DoseEvent[]) {
 
 export function makeEvent(row: Entry, timeH: number, weightKG: number, previous?: DoseEvent): DoseEvent {
   const id = previous?.id ?? 'dose_' + crypto.getRandomValues(new Uint32Array(4)).join('_');
-  const extras = { ...(previous && normalizeRoute(previous.route) === row.route ? previous.extras : {}), ...row.extras };
-  if (row.route === 'patchApply') extras.patchInstanceId = previous ? getPatchInstanceId(previous) : id;
+  const prevExtras = previous && normalizeRoute(previous.route) === row.route ? previous.extras : {};
+  const extras: DoseEventExtras = { ...prevExtras, ...row.extras };
+  if (row.route === 'patchApply') {
+    extras.patchInstanceId = previous ? getPatchInstanceId(previous) : id;
+    if (extras.plannedWearHours === undefined) delete extras.plannedWearHours;
+  }
   if (row.route === 'sublingual' && row.extras.sublingualTheta == null) delete extras.sublingualTheta;
+  if (typeof extras.note === 'string') {
+    const trimmed = extras.note.trim();
+    if (trimmed) extras.note = trimmed;
+    else delete extras.note;
+  }
   return { ...previous, ...row, id, timeH, weightKG, extras };
 }

@@ -2,11 +2,36 @@
 <html lang="ja" class="h-full">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var p = localStorage.getItem('featheraqua_theme_pref');
+          if (p !== 'light' && p !== 'dark') {
+            var leg = localStorage.getItem('featheraqua_theme_dark');
+            if (leg === 'true') p = 'dark';
+            else if (leg === 'false') p = 'light';
+          }
+          var m = document.querySelector('meta[name="color-scheme"]');
+          if (p === 'light' || p === 'dark') {
+            if (m) m.content = p;
+            document.documentElement.classList.toggle('dark', p === 'dark');
+          } else {
+            document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
+          }
+        } catch (e) {
+          document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
+        }
+      })();
+    </script>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#ec4899" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
     <title>FeatherAqua HRT PK Simulator</title>
   </head>
-  <body class="h-full bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100 selection:bg-pink-200 selection:text-pink-900">
+  <body class="h-full bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100 selection:bg-pink-200 selection:text-pink-900 dark:selection:bg-pink-900/70 dark:selection:text-pink-100">
     <div id="app" class="h-full flex flex-col"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
