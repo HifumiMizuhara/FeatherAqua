@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { activePatches, duplicateExists, makeEvent, presets, recentEntries, template } from '../src/data/doseEntry';
 import { parsePackage } from '../src/data/parsePackage';
 import { getPatchInstanceId } from '../src/pk/pk_model';
+import { forecastExtrema } from '../src/pk/forecastExtrema';
 
 const [sl, half, , cpa, patch, remove, gel] = presets;
 const first = makeEvent(sl, 100, 60);
@@ -9,6 +10,17 @@ const second = makeEvent(cpa, 100, 60);
 const repeated = makeEvent(sl, 100 + 10 / 3600, 60);
 const different = makeEvent(half, 100, 60);
 const tomorrow = makeEvent(gel, 124, 60);
+const decay = (h: number) => 200 - h;
+const next = makeEvent(sl, 112, 60);
+const nonDoses = [makeEvent(cpa, 130, 60), makeEvent(remove, 140, 60)];
+const plan = [tomorrow, first, next, ...nonDoses];
+for (const end of [124, 148, 200]) {
+  assert.equal(forecastExtrema(plan, 100, end, decay, 100).trough, decay(124 - 1 / 3600));
+}
+assert.equal(forecastExtrema(plan, 101, 120, decay, 99).trough, decay(112 - 1 / 3600));
+assert.equal(forecastExtrema([first, ...nonDoses], 100, 148, decay, 100).trough, null);
+assert.equal(forecastExtrema([next, next], 100, 148, decay, 100).trough, null);
+assert.equal(forecastExtrema([first], 100, 148, h => h === 100 + 5 / 60 ? 300 : 0, 100).peak, 300);
 assert.deepEqual(recentEntries([first, second, tomorrow, repeated], 101), [sl, cpa]);
 assert.ok(duplicateExists([first], [repeated]));
 assert.ok(duplicateExists([], [first, repeated]));

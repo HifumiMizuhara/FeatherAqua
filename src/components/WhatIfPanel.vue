@@ -5,6 +5,7 @@ import { FlaskRound, Plus, Trash2, ChevronDown, CalendarPlus } from 'lucide-vue-
 import type { DoseEvent, LabResult } from '../types';
 import { ROUTE_ALLOWED_ESTERS } from '../types/routes';
 import { createSimulator, type CalibrationSettings } from '../pk/factory';
+import { forecastExtrema } from '../pk/forecastExtrema';
 import { makeEvent, entry, DEFAULT_PATCH_WEAR_HOURS } from '../data/doseEntry';
 import { useNow } from '../composables/useNow';
 import { useE2Unit } from '../composables/useUnit';
@@ -168,7 +169,6 @@ function evalStats(events: DoseEvent[]) {
   const steps = Math.min(480, Math.max(120, Math.round(fH * 4)));
   const dt = fH / steps;
   let sum = 0;
-  let min = Infinity;
   let max = -Infinity;
   let inTarget = 0;
   let dropBelowH: number | null = null;
@@ -177,7 +177,6 @@ function evalStats(events: DoseEvent[]) {
     const tH = nowH + i * dt;
     const c = sim.concentrationAt(tH);
     sum += c;
-    if (c < min) min = c;
     if (c > max) max = c;
     if (c >= props.targetMinPg && c <= props.targetMaxPg) inTarget++;
     if (dropBelowH === null && startC >= props.targetMinPg && c < props.targetMinPg) {
@@ -186,8 +185,7 @@ function evalStats(events: DoseEvent[]) {
   }
   return {
     avg: sum / (steps + 1),
-    min,
-    max,
+    ...forecastExtrema(events, nowH, nowH + fH, h => sim.concentrationAt(h), max),
     inTargetPct: Math.round((inTarget / (steps + 1)) * 100),
     dropBelowH,
   };
@@ -323,7 +321,8 @@ function applyAsPlanned() {
           <div class="font-bold text-slate-700 dark:text-slate-200">{{ t('whatif.currentLabel') }}</div>
           <div class="text-slate-600 dark:text-slate-300">
             {{ t('whatif.avg') }} <b>{{ formatE2(comparison.cur.avg) }} {{ unitLabel }}</b> ·
-            {{ formatE2(comparison.cur.max, 0) }} / {{ formatE2(comparison.cur.min, 0) }}
+            {{ t('whatif.peak') }} {{ formatE2(comparison.cur.peak, 0) }} /
+            {{ t('whatif.trough') }} {{ comparison.cur.trough === null ? '—' : formatE2(comparison.cur.trough, 0) }}
           </div>
           <div class="text-slate-500 dark:text-slate-400">
             {{ t('whatif.inTarget', { pct: comparison.cur.inTargetPct }) }}
@@ -347,7 +346,8 @@ function applyAsPlanned() {
           </div>
           <div class="text-slate-800 dark:text-slate-100">
             {{ t('whatif.avg') }} <b>{{ formatE2(comparison.wi.avg) }} {{ unitLabel }}</b> ·
-            {{ formatE2(comparison.wi.max, 0) }} / {{ formatE2(comparison.wi.min, 0) }}
+            {{ t('whatif.peak') }} {{ formatE2(comparison.wi.peak, 0) }} /
+            {{ t('whatif.trough') }} {{ comparison.wi.trough === null ? '—' : formatE2(comparison.wi.trough, 0) }}
           </div>
           <div class="text-violet-700 dark:text-violet-300">
             {{ t('whatif.inTarget', { pct: comparison.wi.inTargetPct }) }}
@@ -357,6 +357,7 @@ function applyAsPlanned() {
           </div>
         </div>
       </div>
+      <p v-if="comparison" class="text-xs text-slate-500 dark:text-slate-400">{{ t('whatif.extremaHint') }}</p>
     </div>
   </details>
 </template>
