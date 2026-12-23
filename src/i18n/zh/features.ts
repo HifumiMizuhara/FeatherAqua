@@ -13,6 +13,7 @@ export const patch = {
 };
 
 export const routine = {
+  confirmDelete: '删除此定期计划吗？',
   title: '定期用药计划',
   settingsHint: '设定固定间隔的用药提醒与日历导出',
   nextTitle: '下次用药提醒',
@@ -40,7 +41,8 @@ export const whatif = {
   subtitle: '不改动现有记录，在图表上叠加对比假设方案',
   activeBadge: '对比中 ({n})',
   overlay: '在图表中叠加假设方案曲线',
-  replaceFuture: '替换现有计划用药进行测算',
+  replaceFuture: '仅在模拟时排除已有计划（保存时追加）',
+  invalid: '用量须大于零，开始和间隔不能为负，次数为1至30的整数，贴敷时间至少1小时。',
   startOffset: '开始 (小时后)',
   interval: '间隔 (h, 0=单次)',
   count: '次数',
@@ -55,6 +57,7 @@ export const whatif = {
 };
 
 export const calc = {
+  confirmDelete: '删除此凝胶产品吗？',
   syringeTitle: '注射器体积计算',
   vialConc: '药瓶浓度:',
   concInput: '浓度 (mg/mL)',

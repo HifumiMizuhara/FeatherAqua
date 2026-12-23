@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChoiceGroup from './ChoiceGroup.vue';
 import { ref, computed, watch } from 'vue';
 import { FlaskRound, Plus, Trash2, ChevronDown, CalendarPlus } from 'lucide-vue-next';
 import type { DoseEvent, LabResult } from '../types';
@@ -103,15 +104,27 @@ const lastWeight = computed(() => {
   return past[0]?.weightKG ?? props.events[props.events.length - 1]?.weightKG ?? 60;
 });
 
+function invalidItem(item: WhatIfPlanItem) {
+  const lastHour = item.offsetHours + (item.intervalHours > 0 ? item.intervalHours * (item.count - 1) : 0)
+    + (item.route === 'patchApply' ? item.plannedWearHours ?? 0 : 0);
+  if (!Number.isFinite(new Date(nowMs.value + lastHour * 3600000).getTime())) return true;
+  const amount = item.route === 'patchApply' ? item.releaseRateUGPerDay : item.doseMG;
+  return !Number.isFinite(amount) || !amount || amount <= 0 ||
+    !Number.isFinite(item.offsetHours) || item.offsetHours < 0 ||
+    !Number.isFinite(item.intervalHours) || item.intervalHours < 0 ||
+    (item.intervalHours > 0 && (!Number.isInteger(item.count) || item.count < 1 || item.count > 30)) ||
+    (item.route === 'patchApply' && (!Number.isFinite(item.plannedWearHours) || !item.plannedWearHours || item.plannedWearHours < 1));
+}
+
 const generatedOnly = computed<DoseEvent[]>(() => {
-  if (!active.value || items.value.length === 0) return [];
+  if (!active.value || items.value.length === 0 || items.value.some(invalidItem)) return [];
   const nowH = nowMs.value / 3600000;
   const out: DoseEvent[] = [];
   for (const item of items.value) {
-    const n = item.intervalHours > 0 ? Math.max(1, Math.min(30, Math.round(item.count) || 1)) : 1;
-    const step = item.intervalHours > 0 ? item.intervalHours : 0;
+    const n = item.intervalHours > 0 ? item.count : 1;
+    const step = item.intervalHours;
     for (let i = 0; i < n; i++) {
-      const tH = nowH + (Number(item.offsetHours) || 0) + i * step;
+      const tH = nowH + item.offsetHours + i * step;
       const extras: Record<string, any> = {};
       if (item.route === 'sublingual') extras.sublingualTier = item.sublingualTier ?? 2;
       if (item.route === 'gel') {
@@ -124,8 +137,8 @@ const generatedOnly = computed<DoseEvent[]>(() => {
       }
       const ev = makeEvent(entry(item.route, item.ester, item.route === 'patchApply' && extras.releaseRateUGPerDay ? 0 : Number(item.doseMG) || 0, extras), tH, lastWeight.value);
       out.push(ev);
-      // Auto-pair virtual removal for recurring patches so overlapping patches don't explode unrealistically
-      if (item.route === 'patchApply' && step > 0) {
+      // Include removal even for a single application.
+      if (item.route === 'patchApply') {
         const wearH = extras.plannedWearHours ?? DEFAULT_PATCH_WEAR_HOURS;
         const rem = makeEvent(entry('patchRemove', 'E2', 0, { patchRemovalFor: ev.extras?.patchInstanceId ?? ev.id }), tH + wearH, lastWeight.value);
         out.push(rem);
@@ -190,6 +203,7 @@ const comparison = computed(() => {
 function applyAsPlanned() {
   if (generatedOnly.value.length === 0) return;
   emit('applyPlanned', generatedOnly.value);
+  replaceFuture.value = false;
   items.value = [];
   active.value = false;
 }
@@ -239,30 +253,14 @@ function applyAsPlanned() {
           :key="item.id"
           class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 space-y-2"
         >
-          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end text-xs">
-            <label class="col-span-1">
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('events.route') }}</span>
-              <select
-                :value="item.route"
-                @change="onRouteChange(item, ($event.target as HTMLSelectElement).value)"
-                class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs"
-              >
-                <option v-for="r in ['sublingual', 'oral', 'gel', 'injection', 'patchApply']" :key="r" :value="r">
-                  {{ routeLabel(r) }}
-                </option>
-              </select>
-            </label>
-            <label>
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('entry.drug') }}</span>
-              <select
-                v-model="item.ester"
-                class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs"
-              >
-                <option v-for="e in ROUTE_ALLOWED_ESTERS[item.route]" :key="e" :value="e">{{ e }}</option>
-              </select>
-            </label>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end text-xs">
+            <ChoiceGroup class="col-span-full" :model-value="item.route" :label="t('events.route')"
+                :options="['sublingual', 'oral', 'gel', 'injection', 'patchApply']" :display="routeLabel"
+                @update:model-value="onRouteChange(item, $event)" />
+            <ChoiceGroup v-if="ROUTE_ALLOWED_ESTERS[item.route].length > 1" class="col-span-full"
+              v-model="item.ester" :label="t('entry.drug')" :options="ROUTE_ALLOWED_ESTERS[item.route]" />
             <label v-if="item.route === 'patchApply'">
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">µg/day</span>
+              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('entry.rate') }} (µg/day)</span>
               <input v-model.number="item.releaseRateUGPerDay" type="number" min="0" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
             </label>
             <label v-else>
@@ -271,7 +269,7 @@ function applyAsPlanned() {
             </label>
             <label>
               <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.startOffset') }}</span>
-              <input v-model.number="item.offsetHours" type="number" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
+              <input min="0" v-model.number="item.offsetHours" type="number" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
             </label>
             <label>
               <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.interval') }}</span>
@@ -280,7 +278,8 @@ function applyAsPlanned() {
             <div class="flex items-end gap-1">
               <label class="flex-1 min-w-0">
                 <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.count') }}</span>
-                <input v-model.number="item.count" type="number" min="1" max="30" inputmode="numeric" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
+                <input :value="item.intervalHours === 0 ? 1 : item.count" :disabled="item.intervalHours === 0"
+                  @input="item.count = ($event.target as HTMLInputElement).valueAsNumber" type="number" min="1" max="30" inputmode="numeric" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
               </label>
               <button
                 type="button"
@@ -292,10 +291,10 @@ function applyAsPlanned() {
               </button>
             </div>
           </div>
+          <p v-if="invalidItem(item)" role="alert" class="text-xs text-rose-600 dark:text-rose-400">{{ t('whatif.invalid') }}</p>
           <div v-if="item.route === 'patchApply'" class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
             <span>{{ t('patch.plannedLabel') }}</span>
             <input v-model.number="item.plannedWearHours" type="number" min="1" step="any" inputmode="decimal" class="w-20 min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
-            <span>h</span>
           </div>
         </div>
       </div>

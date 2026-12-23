@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChoiceGroup from './ChoiceGroup.vue';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { DoseEvent } from '../types';
 import { normalizeRoute, getPatchInstanceId, findPatchRemoval, isScrotalEvent } from '../pk/pk_model';
@@ -21,7 +22,6 @@ import {
   X,
   CheckCircle2,
   Unplug,
-  SlidersHorizontal,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -68,6 +68,7 @@ watch(
 );
 
 const hasCpa = computed(() => props.events.some((e) => e.ester === 'CPA'));
+watch(hasCpa, available => { if (!available) filterCompound.value = 'all'; });
 const hasActiveFilters = computed(
   () => filterRoute.value !== 'all' || filterCompound.value !== 'all' || searchQuery.value.trim() !== ''
 );
@@ -549,8 +550,8 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Search & compact selects (replaces button wall) -->
-      <div v-if="events.length > 0" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+      <!-- Search and filters -->
+      <div v-if="events.length > 0" class="flex flex-col gap-2">
         <div class="relative flex-1 min-w-0">
           <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
@@ -572,30 +573,11 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
-          <div class="relative flex items-center flex-1 sm:flex-none">
-            <SlidersHorizontal class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" aria-hidden="true" />
-            <select
-              v-model="filterRoute"
-              :aria-label="t('events.route')"
-              class="w-full sm:w-auto min-h-10 pl-8 pr-7 py-1.5 text-base sm:text-xs font-medium rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-pink-500/70 transition-colors"
-            >
-              <option v-for="r in ROUTE_OPTIONS" :key="r" :value="r">
-                {{ r === 'all' ? t('events.allRoutes') : (ROUTE_LABELS[r]?.label || r) }}
-              </option>
-            </select>
-          </div>
-
-          <select
-            v-if="hasCpa"
-            v-model="filterCompound"
-            :aria-label="t('events.compound')"
-            class="min-h-10 px-3 py-1.5 text-base sm:text-xs font-medium rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-pink-500/70 transition-colors"
-          >
-            <option value="all">{{ t('events.allCompounds') }}</option>
-            <option value="E2">E2</option>
-            <option value="CPA">CPA</option>
-          </select>
+        <div class="flex flex-wrap items-center gap-2">
+          <ChoiceGroup v-model="filterRoute" class="flex-auto" :label="t('events.route')" hide-label :options="ROUTE_OPTIONS"
+            :display="r => r === 'all' ? t('events.allRoutes') : (ROUTE_LABELS[r]?.label || r)" />
+          <ChoiceGroup v-if="hasCpa" v-model="filterCompound" :label="t('events.compound')" hide-label
+            :options="['all', 'E2', 'CPA'] as const" :display="c => c === 'all' ? t('events.allCompounds') : c" />
 
           <button
             type="button"

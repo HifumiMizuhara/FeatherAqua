@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChoiceGroup from './ChoiceGroup.vue';
 import { ref, computed } from 'vue';
 import { FlaskConical, Plus, Trash2, Edit2, Eye, EyeOff, Check, X, Cpu, Waves, Sparkles, ChevronDown, BarChart3 } from 'lucide-vue-next';
 import { t, type MessageKey } from '../i18n';
@@ -40,21 +41,21 @@ const { unitLabel, formatE2, scaleFactor } = useE2Unit();
 
 const editingId = ref<string | null>(null);
 const dateStr = ref(formatDateTimeLocalInput(new Date()));
-const valueStr = ref('');
+const valueStr = ref<string | number>('');
 const unit = ref<'pg/ml' | 'pmol/l'>('pg/ml');
 const assay = ref<'' | LabAssay>('');
 const note = ref('');
 const showBiomarkersForm = ref(false);
 const showCompare = ref(false);
-const bmT = ref('');
+const bmT = ref<string | number>('');
 const bmTUnit = ref<'ng/dl' | 'nmol/l' | 'ng/ml'>('ng/dl');
-const bmLh = ref('');
-const bmFsh = ref('');
-const bmShbg = ref('');
-const bmPrl = ref('');
-const bmE1 = ref('');
-const bmAlt = ref('');
-const bmAst = ref('');
+const bmLh = ref<string | number>('');
+const bmFsh = ref<string | number>('');
+const bmShbg = ref<string | number>('');
+const bmPrl = ref<string | number>('');
+const bmE1 = ref<string | number>('');
+const bmAlt = ref<string | number>('');
+const bmAst = ref<string | number>('');
 const error = ref('');
 
 function resetBiomarkers() {
@@ -101,15 +102,15 @@ function cancelEdit() {
 
 const conversionPreview = computed(() => {
   const v = Number(valueStr.value);
-  if (!valueStr.value.trim() || !Number.isFinite(v) || v <= 0) return '';
+  if (!Number.isFinite(v) || v <= 0) return '';
   if (unit.value === 'pmol/l') return `≈ ${(v / PMOL_PER_PG).toFixed(1)} pg/mL`;
   return `≈ ${(v * PMOL_PER_PG).toFixed(1)} pmol/L`;
 });
 
 function collectBiomarkers(): LabBiomarkers | undefined {
   const out: LabBiomarkers = {};
-  const put = (key: keyof LabBiomarkers, raw: string) => {
-    const trimmed = raw.trim();
+  const put = (key: keyof LabBiomarkers, raw: string | number) => {
+    const trimmed = String(raw).trim();
     if (!trimmed) return;
     const n = Number(trimmed);
     if (Number.isFinite(n) && n >= 0) (out as Record<string, any>)[key] = n;
@@ -330,7 +331,7 @@ function setMode(m: 'causal' | 'retrospective') {
       </div>
 
       <form class="space-y-2.5" @submit.prevent="submit">
-        <div class="grid grid-cols-1 sm:grid-cols-[1fr_9rem_7.5rem_auto] gap-2 items-end">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_9rem_11rem] gap-2 items-end">
           <div class="space-y-1">
             <div class="flex items-center justify-between gap-2">
               <label for="lab-date" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{{ t('lab.time') }}</label>
@@ -361,54 +362,15 @@ function setMode(m: 'causal' | 'retrospective') {
             />
           </label>
 
-          <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-            {{ t('lab.unit') }}
-            <select
-              v-model="unit"
-              class="mt-1 w-full min-h-11 px-2.5 py-2 text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500"
-            >
-              <option value="pg/ml">pg/mL</option>
-              <option value="pmol/l">pmol/L</option>
-            </select>
-          </label>
-
-          <div class="flex gap-1.5">
-            <button
-              v-if="editingId"
-              type="button"
-              @click="cancelEdit"
-              :aria-label="t('events.cancel')"
-              class="min-h-11 min-w-11 grid place-items-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <X class="w-4 h-4" aria-hidden="true" />
-            </button>
-            <button
-              type="submit"
-              class="flex-1 sm:flex-none flex items-center justify-center gap-1 min-h-11 px-4 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors"
-            >
-              <Check v-if="editingId" class="w-4 h-4" aria-hidden="true" />
-              <Plus v-else class="w-4 h-4" aria-hidden="true" />
-              {{ t(editingId ? 'entry.editSave' : 'lab.add') }}
-            </button>
-          </div>
+          <ChoiceGroup v-model="unit" :label="t('lab.unit')" :options="['pg/ml', 'pmol/l'] as const" :display="u => u === 'pg/ml' ? 'pg/mL' : 'pmol/L'" />
         </div>
 
         <p v-if="conversionPreview" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">{{ conversionPreview }}</p>
 
         <!-- Assay, note & collapsible biomarkers -->
-        <div class="grid gap-2 sm:grid-cols-[12rem_1fr]">
-          <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-            {{ t('lab.assay') }}
-            <select
-              v-model="assay"
-              class="mt-1 w-full min-h-10 px-2.5 py-1.5 text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-            >
-              <option value="">{{ t('lab.assayUnspecified') }}</option>
-              <option value="lcms">{{ t('lab.assayLcms') }}</option>
-              <option value="eclia">{{ t('lab.assayEclia') }}</option>
-              <option value="other">{{ t('lab.assayOther') }}</option>
-            </select>
-          </label>
+        <div class="grid gap-2 lg:grid-cols-2">
+          <ChoiceGroup v-model="assay" :label="t('lab.assay')" :options="['', 'lcms', 'eclia', 'other'] as const"
+            :display="a => t(a === 'lcms' ? 'lab.assayLcms' : a === 'eclia' ? 'lab.assayEclia' : a === 'other' ? 'lab.assayOther' : 'lab.assayUnspecified')" />
           <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
             {{ t('entry.noteLabel') }}
             <input
@@ -432,15 +394,12 @@ function setMode(m: 'causal' | 'retrospective') {
             <ChevronDown class="disclosure-chevron w-4 h-4 text-slate-400" aria-hidden="true" />
           </summary>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3 pb-3 pt-1 text-[11px]">
-            <div class="text-slate-500 dark:text-slate-400">
+            <div class="col-span-2">
               <label for="lab-bm-t" class="block">T</label>
-              <div class="flex items-stretch gap-1 mt-0.5">
+              <div class="grid md:grid-cols-[1fr_auto] items-stretch gap-1 mt-0.5">
                 <input id="lab-bm-t" v-model="bmT" type="number" min="0" step="any" inputmode="decimal" class="w-full min-w-0 min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-base sm:text-xs tabular-nums" />
-                <select v-model="bmTUnit" aria-label="T unit" class="shrink-0 min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs">
-                  <option value="ng/dl">ng/dL</option>
-                  <option value="nmol/l">nmol/L</option>
-                  <option value="ng/ml">ng/mL</option>
-                </select>
+                <ChoiceGroup v-model="bmTUnit" :label="'T · ' + t('lab.unit')" hide-label :options="['ng/dl', 'nmol/l', 'ng/ml'] as const"
+                  :display="u => u === 'ng/dl' ? 'ng/dL' : u === 'nmol/l' ? 'nmol/L' : 'ng/mL'" />
               </div>
             </div>
             <label class="text-slate-500 dark:text-slate-400">LH (mIU/mL)<input v-model="bmLh" type="number" min="0" step="any" inputmode="decimal" class="mt-0.5 w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" /></label>
@@ -452,6 +411,25 @@ function setMode(m: 'causal' | 'retrospective') {
             <label class="text-slate-500 dark:text-slate-400">AST (U/L)<input v-model="bmAst" type="number" min="0" step="any" inputmode="decimal" class="mt-0.5 w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" /></label>
           </div>
         </details>
+        <div class="flex justify-end gap-1.5">
+          <button
+            v-if="editingId"
+            type="button"
+            @click="cancelEdit"
+            :aria-label="t('events.cancel')"
+            class="min-h-11 min-w-11 grid place-items-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X class="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
+            type="submit"
+            class="flex-1 sm:flex-none flex items-center justify-center gap-1 min-h-11 px-4 text-xs font-semibold rounded-xl bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors"
+          >
+            <Check v-if="editingId" class="w-4 h-4" aria-hidden="true" />
+            <Plus v-else class="w-4 h-4" aria-hidden="true" />
+            {{ t(editingId ? 'entry.editSave' : 'lab.add') }}
+          </button>
+        </div>
       </form>
       <p v-if="error" id="lab-form-error" role="alert" class="text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
 

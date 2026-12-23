@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { askConfirm } from '../composables/useConfirm';
+import ChoiceGroup from './ChoiceGroup.vue';
 import { ref, watch, nextTick, onUnmounted } from 'vue';
 import { CalendarClock, Plus, Trash2, X, Download } from 'lucide-vue-next';
 import type { Routine, DoseEvent } from '../types';
@@ -88,7 +90,12 @@ function toggleRoutine(id: string) {
   emit('update', props.routines.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)));
 }
 
-function deleteRoutine(id: string) {
+async function deleteRoutine(id: string) {
+  if (!await askConfirm({
+    message: t('routine.confirmDelete'),
+    confirmLabel: t('events.delete'),
+    destructive: true,
+  })) return;
   emit('update', props.routines.filter((r) => r.id !== id));
 }
 
@@ -112,46 +119,40 @@ const INTERVAL_PRESETS = [12, 24, 48, 72, 84, 120, 168] as const;
         <div class="overflow-y-auto space-y-4 py-3 flex-1 min-h-0">
           <form class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 space-y-2.5 text-xs" @submit.prevent="addRoutine">
             <input v-model="label" type="text" autofocus :aria-label="t('routine.namePlaceholder')" :placeholder="t('routine.namePlaceholder')" class="w-full min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('events.route') }}</span>
-                <select :value="route" @change="onRouteChange(($event.target as HTMLSelectElement).value)" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                  <option v-for="r in ['sublingual', 'oral', 'gel', 'injection', 'patchApply']" :key="r" :value="r">{{ routeLabel(r) }}</option>
-                </select>
-              </label>
-              <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('entry.drug') }}</span>
-                <select v-model="ester" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                  <option v-for="e in ROUTE_ALLOWED_ESTERS[route]" :key="e" :value="e">{{ e }}</option>
-                </select>
-              </label>
-              <label v-if="route === 'patchApply'" class="col-span-2 sm:col-span-1">
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">µg/day</span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <ChoiceGroup class="col-span-full" :model-value="route" :label="t('events.route')"
+                :options="['sublingual', 'oral', 'gel', 'injection', 'patchApply']" :display="routeLabel"
+                @update:model-value="onRouteChange($event)" />
+              <ChoiceGroup v-if="ROUTE_ALLOWED_ESTERS[route].length > 1" class="col-span-full"
+                v-model="ester" :label="t('entry.drug')" :options="ROUTE_ALLOWED_ESTERS[route]" />
+              <label v-if="route === 'patchApply'" class="min-w-0">
+                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('entry.rate') }} (µg/day)</span>
                 <input v-model.number="releaseRate" type="number" min="1" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               </label>
-              <label v-else class="col-span-2 sm:col-span-1">
+              <label v-if="route === 'patchApply'" class="min-w-0">
+                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('patch.plannedLabel') }}</span>
+                <input v-model.number="plannedWearHours" type="number" min="1" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </label>
+              <label v-else class="col-span-full">
                 <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('entry.amount') }} (mg)</span>
                 <input v-model.number="doseMG" type="number" min="0.01" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               </label>
             </div>
 
-            <div class="flex flex-wrap gap-1">
-              <button
-                v-for="h in INTERVAL_PRESETS"
-                :key="h"
-                type="button"
-                @click="intervalHours = h"
-                :aria-pressed="intervalHours === h"
-                class="px-2.5 min-h-8 rounded-lg border text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
-                :class="intervalHours === h ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'"
-              >{{ h === 84 ? '3.5d' : h >= 24 && h % 24 === 0 ? `${h / 24}d` : `${h}h` }}</button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid sm:grid-cols-2 gap-2">
               <label>
                 <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('routine.intervalLabel') }}</span>
                 <input v-model.number="intervalHours" type="number" min="1" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               </label>
+              <div class="col-span-full flex flex-wrap gap-1 sm:order-last">
+                <button
+                  v-for="h in INTERVAL_PRESETS.filter(h => h !== intervalHours)"
+                  :key="h"
+                  type="button"
+                  @click="intervalHours = h"
+                  class="px-2.5 min-h-8 rounded-lg border border-slate-300 dark:border-slate-600 text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+                >{{ t('routine.hours', { h }) }}</button>
+              </div>
               <label>
                 <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('routine.startLabel') }}</span>
                 <input v-model="startStr" type="datetime-local" required class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />

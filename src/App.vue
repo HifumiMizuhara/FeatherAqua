@@ -723,7 +723,7 @@ const calibrationLabel = computed(() =>
       <div
         ref="toastPopoverRef"
         popover="manual"
-        class="toast-popover fixed inset-auto bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 w-max max-w-[95vw]"
+        class="toast-popover fixed inset-auto inset-x-0 bottom-24 md:bottom-6 w-max max-w-[95vw]"
         @pointerenter="toastHovered = true"
         @pointerleave="toastHovered = false"
         @focusin="toastFocused = true"

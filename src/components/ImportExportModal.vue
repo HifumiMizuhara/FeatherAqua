@@ -76,7 +76,8 @@ onUnmounted(() => {
 });
 
 function onDialogClose() {
-  if (props.isOpen) emit('close');
+  // Ignore a queued close event if the dialog has already reopened.
+  if (props.isOpen && !dialog.value?.open) emit('close');
 }
 
 function onTabKeydown(e: KeyboardEvent) {

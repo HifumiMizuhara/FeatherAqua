@@ -13,11 +13,12 @@ export const patch = {
 };
 
 export const routine = {
+  confirmDelete: 'この定期スケジュールを削除しますか？',
   title: '定期スケジュール',
   settingsHint: '決まった間隔の投薬予定・通知・カレンダー出力',
   nextTitle: '次の投薬予定',
   namePlaceholder: '名前（例: 朝の舌下、5日ごとの注射）',
-  intervalLabel: '間隔 (時間)',
+  intervalLabel: '投薬間隔 (時間)',
   startLabel: '初回予定日時',
   add: 'スケジュールを追加',
   empty: '登録された定期スケジュールはありません',
@@ -40,7 +41,8 @@ export const whatif = {
   subtitle: '記録を変えずに今後の仮想プランをグラフで比較',
   activeBadge: '比較中 ({n})',
   overlay: '仮想プランの曲線をグラフに重ねる',
-  replaceFuture: '既存の予定投薬を置き換えて試す',
+  replaceFuture: '試算時のみ既存の予定を除外（保存時は追加）',
+  invalid: '量は正の数、開始と間隔は0以上、回数は1〜30の整数、貼付時間は1時間以上で入力してください。',
   startOffset: '開始 (時間後)',
   interval: '間隔 (h, 0=単発)',
   count: '回数',
@@ -55,6 +57,7 @@ export const whatif = {
 };
 
 export const calc = {
+  confirmDelete: 'このジェル製品を削除しますか？',
   syringeTitle: 'シリンジ液量計算',
   vialConc: 'バイアル濃度:',
   concInput: '濃度 (mg/mL)',

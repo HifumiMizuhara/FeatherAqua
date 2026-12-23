@@ -90,7 +90,8 @@ dialog[open] {
 
 /* Top-layer manual popover toast transitions */
 [popover].toast-popover {
-  margin: 0;
+  inset-inline: 0;
+  margin: 0 auto;
   padding: 0;
   border: 0;
   background: transparent;

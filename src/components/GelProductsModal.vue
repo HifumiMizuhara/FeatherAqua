@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ChoiceGroup from './ChoiceGroup.vue';
+import { sites } from '../utils/entryLabels';
+import { askConfirm } from '../composables/useConfirm';
 import { ref, watch, nextTick, onUnmounted } from 'vue';
 import { Droplets, Plus, Trash2, X } from 'lucide-vue-next';
 import type { GelProduct } from '../types';
@@ -56,7 +59,12 @@ function addProduct() {
   name.value = '';
 }
 
-function remove(id: string) {
+async function remove(id: string) {
+  if (!await askConfirm({
+    message: t('calc.confirmDelete'),
+    confirmLabel: t('events.delete'),
+    destructive: true,
+  })) return;
   emit('update', props.products.filter((p) => p.id !== id));
 }
 </script>
@@ -77,18 +85,19 @@ function remove(id: string) {
 
         <div class="overflow-y-auto space-y-4 py-3 flex-1 min-h-0 text-xs">
           <form class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2" @submit.prevent="addProduct">
-            <input v-model="name" type="text" required autofocus :aria-label="t('calc.gelNamePlaceholder')" :placeholder="t('calc.gelNamePlaceholder')" class="w-full min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-            <div class="grid grid-cols-3 gap-2">
+            <input v-model="name" type="text" required pattern=".*\S.*" autofocus :aria-label="t('calc.gelNamePlaceholder')" :placeholder="t('calc.gelNamePlaceholder')" class="w-full min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <ChoiceGroup v-model="defaultSite" :label="t('entry.site')" :options="[0, 1, 2]" :display="i => t(sites[i])" />
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">mg / unit</span>
+                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">mg / {{ unitLabel || t('calc.unitName') }}</span>
                 <input v-model.number="mgPerUnit" type="number" min="0.01" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </label>
               <label>
                 <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('calc.unitName') }}</span>
-                <input v-model="unitLabel" type="text" required class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                <input v-model="unitLabel" type="text" pattern=".*\S.*" required class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </label>
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">cm²</span>
+                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('events.area') }}</span>
                 <input v-model.number="defaultAreaCm2" type="number" min="10" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </label>
             </div>
@@ -102,7 +111,7 @@ function remove(id: string) {
             <div v-for="p in products" :key="p.id" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
               <div>
                 <div class="font-bold">{{ p.name }}</div>
-                <div class="text-[11px] text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ p.defaultAreaCm2 ?? 750 }} cm²</div>
+                <div class="text-[11px] text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ t(sites[p.defaultSite ?? 0]) }} · {{ p.defaultAreaCm2 ?? 750 }} cm²</div>
               </div>
               <button type="button" :aria-label="t('events.delete')" @click="remove(p.id)" class="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500">
                 <Trash2 class="w-4 h-4" aria-hidden="true" />
@@ -114,7 +123,7 @@ function remove(id: string) {
             <h2 class="text-[11px] font-bold text-slate-500">{{ t('calc.builtinProducts') }}</h2>
             <div v-for="p in BUILTIN_GEL_PRODUCTS" :key="p.id" class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
               <div class="font-semibold">{{ p.name }}</div>
-              <div class="text-[11px] text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ p.defaultAreaCm2 }} cm²</div>
+              <div class="text-[11px] text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ t(sites[p.defaultSite ?? 0]) }} · {{ p.defaultAreaCm2 }} cm²</div>
             </div>
           </div>
         </div>
