@@ -329,7 +329,7 @@ def calc_patch_amount(event: DoseEvent, all_events: List[DoseEvent], tau: float)
     Supports:
       1. Release-rate patches (rateMgH = releaseRateUGPerDay / 24000.0, zero-order delivery)
       2. Total-content fallback patches (Estrana tape by mg, ka = 0.0035 h^-1, F = 1.0)
-    Both undergo exponential decay post removal.
+    Both decay after planned delivery ends or the patch is removed, whichever comes first.
     """
     if tau < 0.0:
         return 0.0
@@ -337,8 +337,8 @@ def calc_patch_amount(event: DoseEvent, all_events: List[DoseEvent], tau: float)
     remove_event = find_patch_removal(event, all_events)
     wear_h = (remove_event.time_h - event.time_h) if remove_event else float("inf")
     planned = float(event.extras.get("plannedWearHours") or 0)
-    if 0 < planned <= wear_h and tau >= planned:
-        return 0.0
+    if planned > 0:
+        wear_h = min(wear_h, planned)
     k_clear = CorePK.k_clear_e2
 
     release_ug_day = float(event.extras.get("releaseRateUGPerDay", 0.0))

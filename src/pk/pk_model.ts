@@ -314,10 +314,12 @@ export function calcOralAmount(event: DoseEvent, tau: number): number {
   return bateman(e2DoseMg, fOral, ka, ke, tau);
 }
 
-// Expiry only limits the calculation. Earlier physical removal keeps its decay curve.
-function patchExpiryH(event: DoseEvent, removalH: number): number {
+// Expiry stops delivery without changing the recorded patch status.
+function patchDeliveryHours(event: DoseEvent, events: DoseEvent[]): number {
+  const removal = findPatchRemoval(event, events);
+  const removalH = removal ? removal.timeH - event.timeH : Infinity;
   const planned = Number(event.extras?.plannedWearHours);
-  return planned > 0 && planned <= removalH ? planned : Infinity;
+  return planned > 0 ? Math.min(planned, removalH) : removalH;
 }
 
 export function calcPatchAmount(
@@ -327,9 +329,7 @@ export function calcPatchAmount(
 ): number {
   if (tau < 0.0) return 0.0;
 
-  const removeEvent = findPatchRemoval(event, allEvents);
-  const wearH = removeEvent ? removeEvent.timeH - event.timeH : Infinity;
-  if (tau >= patchExpiryH(event, wearH)) return 0;
+  const wearH = patchDeliveryHours(event, allEvents);
   const kClear = CorePK.kClearE2;
 
   const releaseUgDay = Number(event.extras?.releaseRateUGPerDay ?? 0.0);
@@ -470,7 +470,6 @@ interface CompiledE2Event {
   gelKa: number;
   // Patch precomputed params
   patchWearH: number;
-  patchExpiryH: number;
   patchReleaseUgDay: number;
   // Injection precomputed params
   depot: DepotParam | null;
@@ -523,7 +522,6 @@ function evalCompiledE2Event(ev: CompiledE2Event, tH: number, kS = 1.0, aS = 1.0
     amt = bateman(ev.e2DoseMg, 0.030, 0.045 * aS, kClear, tau);
   } else if (r === 'patchApply') {
     const wearH = ev.patchWearH;
-    if (tau >= ev.patchExpiryH) return 0;
     if (ev.patchReleaseUgDay > 0.0) {
       const rateMgH = ev.patchReleaseUgDay / 24000.0;
       if (tau <= wearH) {
@@ -663,8 +661,7 @@ export class PkSimulator {
         let patchWearH = Infinity;
         let patchReleaseUgDay = 0.0;
         if (normR === 'patchApply') {
-          const removeEvent = findPatchRemoval(e, this.events);
-          patchWearH = removeEvent ? removeEvent.timeH - e.timeH : Infinity;
+          patchWearH = patchDeliveryHours(e, this.events);
           patchReleaseUgDay = Number(extras.releaseRateUGPerDay ?? 0.0);
         }
 
@@ -681,7 +678,6 @@ export class PkSimulator {
           gelF,
           gelKa,
           patchWearH,
-          patchExpiryH: normR === 'patchApply' ? patchExpiryH(e, patchWearH) : Infinity,
           patchReleaseUgDay,
           depot,
         });

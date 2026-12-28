@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import assert from 'node:assert/strict';
-import { PkSimulator, calcPatchAmount, findPatchRemoval } from '../src/pk/pk_model';
+import { CorePK, PkSimulator, calcPatchAmount, findPatchRemoval } from '../src/pk/pk_model';
 import { DoseEvent } from '../src/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -39,17 +39,22 @@ for (const base of testEvents.filter(e => e.route === 'patchApply')) {
   const events = [patch];
   const sim = new PkSimulator(events);
   assert.ok(sim.concentrationAt(patch.timeH + 47) > 0);
-  for (const elapsed of [48, 49]) {
-    assert.equal(calcPatchAmount(patch, events, elapsed), 0);
-    assert.equal(sim.breakdownAt(patch.timeH + elapsed).patch_pg_ml, 0);
+  const atEnd = calcPatchAmount(base, [base], 48);
+  const endPg = new PkSimulator([base]).breakdownAt(base.timeH + 48).patch_pg_ml;
+  assert.ok(atEnd > 0 && endPg > 0);
+  for (const elapsed of [48, 49, 52, 60]) {
+    const remaining = Math.exp(-CorePK.kClearE2 * (elapsed - 48));
+    assert.ok(Math.abs(calcPatchAmount(patch, events, elapsed) / atEnd - remaining) < 1e-10);
+    assert.ok(Math.abs(sim.breakdownAt(patch.timeH + elapsed).patch_pg_ml / endPg - remaining) < 1e-10);
   }
   assert.equal(findPatchRemoval(patch, events), null);
   assert.ok(calcPatchAmount(base, [base], 49) > 0);
   const removal: DoseEvent = { ...base, id: 'off', route: 'patchRemove',
     timeH: patch.timeH + 47, extras: { patchRemovalFor: patch.id } };
-  assert.ok(calcPatchAmount(patch, [patch, removal], 48) > 0);
+  assert.equal(calcPatchAmount(patch, [patch, removal], 48),
+    calcPatchAmount(base, [base, removal], 48));
   removal.timeH += 3;
-  assert.equal(calcPatchAmount(patch, [patch, removal], 51), 0);
+  assert.equal(calcPatchAmount(patch, [patch, removal], 51), calcPatchAmount(patch, events, 51));
 }
 
 // Execute Python benchmark
