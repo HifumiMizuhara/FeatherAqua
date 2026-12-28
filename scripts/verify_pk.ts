@@ -2,7 +2,8 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { PkSimulator } from '../src/pk/pk_model';
+import assert from 'node:assert/strict';
+import { PkSimulator, calcPatchAmount, findPatchRemoval } from '../src/pk/pk_model';
 import { DoseEvent } from '../src/types';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,6 +34,23 @@ const testEvents: DoseEvent[] = [
 ];
 
 const tsSim = new PkSimulator(testEvents);
+for (const base of testEvents.filter(e => e.route === 'patchApply')) {
+  const patch = { ...base, extras: { ...base.extras, plannedWearHours: 48 } };
+  const events = [patch];
+  const sim = new PkSimulator(events);
+  assert.ok(sim.concentrationAt(patch.timeH + 47) > 0);
+  for (const elapsed of [48, 49]) {
+    assert.equal(calcPatchAmount(patch, events, elapsed), 0);
+    assert.equal(sim.breakdownAt(patch.timeH + elapsed).patch_pg_ml, 0);
+  }
+  assert.equal(findPatchRemoval(patch, events), null);
+  assert.ok(calcPatchAmount(base, [base], 49) > 0);
+  const removal: DoseEvent = { ...base, id: 'off', route: 'patchRemove',
+    timeH: patch.timeH + 47, extras: { patchRemovalFor: patch.id } };
+  assert.ok(calcPatchAmount(patch, [patch, removal], 48) > 0);
+  removal.timeH += 3;
+  assert.equal(calcPatchAmount(patch, [patch, removal], 51), 0);
+}
 
 // Execute Python benchmark
 const pyScript = `

@@ -314,6 +314,12 @@ export function calcOralAmount(event: DoseEvent, tau: number): number {
   return bateman(e2DoseMg, fOral, ka, ke, tau);
 }
 
+// Expiry only limits the calculation. Earlier physical removal keeps its decay curve.
+function patchExpiryH(event: DoseEvent, removalH: number): number {
+  const planned = Number(event.extras?.plannedWearHours);
+  return planned > 0 && planned <= removalH ? planned : Infinity;
+}
+
 export function calcPatchAmount(
   event: DoseEvent,
   allEvents: DoseEvent[],
@@ -323,6 +329,7 @@ export function calcPatchAmount(
 
   const removeEvent = findPatchRemoval(event, allEvents);
   const wearH = removeEvent ? removeEvent.timeH - event.timeH : Infinity;
+  if (tau >= patchExpiryH(event, wearH)) return 0;
   const kClear = CorePK.kClearE2;
 
   const releaseUgDay = Number(event.extras?.releaseRateUGPerDay ?? 0.0);
@@ -463,6 +470,7 @@ interface CompiledE2Event {
   gelKa: number;
   // Patch precomputed params
   patchWearH: number;
+  patchExpiryH: number;
   patchReleaseUgDay: number;
   // Injection precomputed params
   depot: DepotParam | null;
@@ -515,6 +523,7 @@ function evalCompiledE2Event(ev: CompiledE2Event, tH: number, kS = 1.0, aS = 1.0
     amt = bateman(ev.e2DoseMg, 0.030, 0.045 * aS, kClear, tau);
   } else if (r === 'patchApply') {
     const wearH = ev.patchWearH;
+    if (tau >= ev.patchExpiryH) return 0;
     if (ev.patchReleaseUgDay > 0.0) {
       const rateMgH = ev.patchReleaseUgDay / 24000.0;
       if (tau <= wearH) {
@@ -672,6 +681,7 @@ export class PkSimulator {
           gelF,
           gelKa,
           patchWearH,
+          patchExpiryH: normR === 'patchApply' ? patchExpiryH(e, patchWearH) : Infinity,
           patchReleaseUgDay,
           depot,
         });

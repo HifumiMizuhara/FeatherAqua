@@ -336,6 +336,9 @@ def calc_patch_amount(event: DoseEvent, all_events: List[DoseEvent], tau: float)
 
     remove_event = find_patch_removal(event, all_events)
     wear_h = (remove_event.time_h - event.time_h) if remove_event else float("inf")
+    planned = float(event.extras.get("plannedWearHours") or 0)
+    if 0 < planned <= wear_h and tau >= planned:
+        return 0.0
     k_clear = CorePK.k_clear_e2
 
     release_ug_day = float(event.extras.get("releaseRateUGPerDay", 0.0))

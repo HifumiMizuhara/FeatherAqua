@@ -138,12 +138,6 @@ const generatedOnly = computed<DoseEvent[]>(() => {
       }
       const ev = makeEvent(entry(item.route, item.ester, item.route === 'patchApply' && extras.releaseRateUGPerDay ? 0 : Number(item.doseMG) || 0, extras), tH, lastWeight.value);
       out.push(ev);
-      // Include removal even for a single application.
-      if (item.route === 'patchApply') {
-        const wearH = extras.plannedWearHours ?? DEFAULT_PATCH_WEAR_HOURS;
-        const rem = makeEvent(entry('patchRemove', 'E2', 0, { patchRemovalFor: ev.extras?.patchInstanceId ?? ev.id }), tH + wearH, lastWeight.value);
-        out.push(rem);
-      }
     }
   }
   return out;
