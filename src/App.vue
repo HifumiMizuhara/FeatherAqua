@@ -8,7 +8,7 @@ import { exportPackageJson } from './data/exporters';
 import { useTheme } from './composables/useTheme';
 import { markBackupDone, useBackup } from './composables/useBackup';
 import { useNow } from './composables/useNow';
-import { getActiveRoutinesStatus, type NextDueInfo } from './composables/useRoutines';
+import { getActiveRoutinesStatus, upcomingSlots, type NextDueInfo } from './composables/useRoutines';
 import { fireLocalNotification } from './composables/useNotifications';
 import { askConfirm } from './composables/useConfirm';
 import { findPatchRemoval, getPatchInstanceId, normalizeRoute } from './pk/pk_model';
@@ -61,7 +61,24 @@ const virtualEvents = shallowRef<DoseEvent[] | null>(null);
 const whatIfSimulator = computed(() =>
   virtualEvents.value ? createSimulator(virtualEvents.value, labs.value, calibration.value) : null
 );
-const chartTarget = ref({ min: 100, max: 200, forecastHours: 48 });
+const chartTarget = ref({ min: 100, max: 200, forecastHours: 48, chartHours: 48 });
+
+// Forecast with the upcoming routine doses. The key only changes when a slot does, not on every clock tick.
+const scheduleKey = computed(() => {
+  const nowH = nowMs.value / 3600000;
+  const untilH = nowH + Math.max(chartTarget.value.forecastHours, chartTarget.value.chartHours);
+  return JSON.stringify(upcomingSlots(routines.value, hrtPackage.value.events, nowH, untilH));
+});
+const scheduleSimulator = computed(() => {
+  const slots = JSON.parse(scheduleKey.value) as ReturnType<typeof upcomingSlots>;
+  if (!slots.length) return null;
+  const events = hrtPackage.value.events;
+  const weight = events[events.length - 1]?.weightKG ?? 60;
+  const planned = slots.flatMap(({ routineId, timeH }) =>
+    (routines.value.find((r) => r.id === routineId)?.entries ?? []).map((e) => makeEvent(e, timeH, weight))
+  );
+  return createSimulator([...events, ...planned], labs.value, calibration.value);
+});
 
 const showBackupBanner = computed(() => {
   const total = hrtPackage.value.events.length + labs.value.length;
@@ -204,6 +221,13 @@ function handleAddSymptom(log: SymptomLog) {
   hrtPackage.value = {
     ...hrtPackage.value,
     symptomLogs: [...(hrtPackage.value.symptomLogs ?? []), log],
+  };
+}
+
+function handleUpdateSymptom(log: SymptomLog) {
+  hrtPackage.value = {
+    ...hrtPackage.value,
+    symptomLogs: symptomLogs.value.map((s) => (s.id === log.id ? log : s)),
   };
 }
 
@@ -661,24 +685,29 @@ const calibrationLabel = computed(() =>
         <MetricsCards
           :simulator="simulator"
           @open-labs="selectTab('labs')"
-          @open-patches="selectTab('doses', { routeFilter: 'patchApply' })"
         />
-        <ActivePatchesCard
-          :events="hrtPackage.events"
-          @remove-patch="handleRemovePatch"
-          @exchange-patch="handleExchangePatch"
-        />
-        <RoutineCard
-          :routines="routines"
-          :events="hrtPackage.events"
-          @log-routine="handleLogRoutine"
-          @skip-routine="handleSkipRoutine"
-          @manage="isRoutinesOpen = true"
-        />
+        <div
+          v-if="hrtPackage.events.length > 0 || routines.length > 0"
+          class="grid items-start gap-4 sm:gap-5 lg:grid-cols-2 [&>*:only-child]:col-span-full"
+        >
+          <RoutineCard
+            :routines="routines"
+            :events="hrtPackage.events"
+            @log-routine="handleLogRoutine"
+            @skip-routine="handleSkipRoutine"
+            @manage="isRoutinesOpen = true"
+          />
+          <ActivePatchesCard
+            :events="hrtPackage.events"
+            @remove-patch="handleRemovePatch"
+            @exchange-patch="handleExchangePatch"
+          />
+        </div>
         <PkChart
           ref="pkChartRef"
           :simulator="simulator"
           :what-if-simulator="whatIfSimulator"
+          :schedule-simulator="scheduleSimulator"
           :labs="labs"
           :dark-mode="isDark"
           @open-add="handleOpenAdd"
@@ -719,6 +748,7 @@ const calibrationLabel = computed(() =>
           :logs="symptomLogs"
           :simulator="simulator"
           @add="handleAddSymptom"
+          @update="handleUpdateSymptom"
           @delete="handleDeleteSymptom"
         />
       </KeepAlive>

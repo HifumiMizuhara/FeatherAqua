@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { findPatchRemoval, normalizeRoute } from '../pk/pk_model';
+import { normalizeRoute } from '../pk/pk_model';
 import type { PkSimulator } from '../pk/pk_model';
 import { DoseEvent } from '../types';
 import { useNow } from '../composables/useNow';
 import { useE2Unit } from '../composables/useUnit';
 import { t } from '../i18n';
 import { formatTimeH } from '../utils/formatters';
-import { ShieldCheck, HeartPulse, Scale, Clock, Pill, TrendingUp, TrendingDown, Minus } from 'lucide-vue-next';
+import { ShieldCheck, HeartPulse, Clock, TrendingUp, TrendingDown, Minus } from 'lucide-vue-next';
 
 const props = defineProps<{
   simulator: PkSimulator;
@@ -15,7 +15,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'openLabs'): void;
-  (e: 'openPatches'): void;
 }>();
 
 const nowMs = useNow();
@@ -79,20 +78,11 @@ const currentStatus = computed(() => {
   const sim = props.simulator;
   const bd = sim.breakdownAt(currentNowH);
   const weight = sim.getWeight(currentNowH);
-  const evs = sim.events;
-
-  const patchesApplied = evs.filter(e => normalizeRoute(e.route) === 'patchApply' && e.timeH <= currentNowH);
-  const activePatchesCount = patchesApplied.filter(p => {
-    const removal = findPatchRemoval(p, evs);
-    return !removal || removal.timeH > currentNowH;
-  }).length;
-
   return {
     e2: bd.total_pg_ml,
     calibFactor: sim.getCalibration() && sim.getCalibration()!.activeCount > 0 ? sim.calibrationFactorAt(currentNowH) : null,
     cpa: bd.cpa_ng_ml,
     weight,
-    activePatches: activePatchesCount,
     e2DoseDiffText: formatDiffText(latestE2Event.value, currentNowH, t('metrics.noEstrogen')),
     cpaDoseDiffText: formatDiffText(latestCpaEvent.value, currentNowH, t('metrics.noCpa')),
   };
@@ -146,7 +136,8 @@ const currentDcdtInfo = computed(() => {
 </script>
 
 <template>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
+  <div class="space-y-2">
+  <div class="grid grid-cols-2 gap-2.5 sm:gap-3">
     <!-- Card 1: E2 Status (NOW) -->
     <div class="bg-gradient-to-br from-pink-500/10 via-pink-500/5 to-transparent bg-white dark:bg-slate-900 border border-pink-200/60 dark:border-pink-900/40 rounded-2xl p-3 sm:p-4 shadow-sm relative overflow-hidden flex flex-col justify-between">
       <div class="flex items-center justify-between gap-1">
@@ -232,48 +223,10 @@ const currentDcdtInfo = computed(() => {
       </div>
     </div>
 
-    <!-- Card 3: Weight & Vd -->
-    <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between">
-      <div class="flex items-center justify-between gap-1">
-        <span class="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{{ t('metrics.weight') }}</span>
-        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 flex-shrink-0">
-          <Scale class="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
-        </div>
-      </div>
-      <div class="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-        <span class="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100 tabular-nums">{{ hasEvents ? currentStatus.weight : '—' }}</span>
-        <span v-if="hasEvents" class="text-[10px] sm:text-xs font-semibold text-slate-500">kg</span>
-      </div>
-      <div class="mt-1 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-        {{ hasEvents ? t('metrics.vdNote', { vd: (currentStatus.weight * 2).toFixed(0) }) : t('metrics.noDose') }}
-      </div>
-    </div>
-
-    <!-- Card 4: Event stats -->
-    <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between">
-      <div class="flex items-center justify-between gap-1">
-        <span class="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">{{ t('metrics.count') }}</span>
-        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 flex-shrink-0">
-          <Pill class="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
-        </div>
-      </div>
-      <div class="mt-1.5 sm:mt-2 flex items-baseline gap-1">
-        <span class="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100 tabular-nums">{{ simulator.events.length }}</span>
-        <span class="text-[10px] sm:text-xs font-normal text-slate-500">{{ t('metrics.eventUnit') }}</span>
-      </div>
-      <div class="mt-1 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-        <button
-          v-if="currentStatus.activePatches > 0"
-          type="button"
-          @click="emit('openPatches')"
-          class="hover:underline rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
-        >
-          {{ t('metrics.activePatches') }} <span class="font-bold text-cyan-600 dark:text-cyan-400">{{ currentStatus.activePatches }}</span> {{ t('metrics.patchUnit') }}
-        </button>
-        <span v-else>
-          {{ t('metrics.activePatches') }} <span class="font-bold text-slate-600 dark:text-slate-300">0</span> {{ t('metrics.patchUnit') }}
-        </span>
-      </div>
-    </div>
+  </div>
+  <p v-if="hasEvents" class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+    <span :title="t('metrics.vdNote', { vd: (currentStatus.weight * 2).toFixed(0) })">{{ t('metrics.weight') }} {{ currentStatus.weight }} kg</span>
+    <span>{{ t('metrics.count') }} {{ simulator.events.length }} {{ t('metrics.eventUnit') }}</span>
+  </p>
   </div>
 </template>

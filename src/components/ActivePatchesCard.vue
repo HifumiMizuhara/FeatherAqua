@@ -78,7 +78,7 @@ function formatDur(hours: number): string {
       </h2>
     </div>
 
-    <div class="grid gap-2 sm:grid-cols-2">
+    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
       <div
         v-for="item in activeList"
         :key="item.patch.id"

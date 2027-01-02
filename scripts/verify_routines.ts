@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { computeNextDue, getActiveRoutinesStatus } from '../src/composables/useRoutines';
+import { computeNextDue, getActiveRoutinesStatus, upcomingSlots } from '../src/composables/useRoutines';
 import { makeEvent, presets } from '../src/data/doseEntry';
+import { scheduleIcs } from '../src/data/exporters';
 import { parsePackage } from '../src/data/parsePackage';
 import type { Entry } from '../src/data/doseEntry';
 import type { DoseEvent, Routine } from '../src/types';
@@ -61,4 +62,26 @@ for (const evening of [ev1, evHalf]) {
   assert.deepEqual(status([taken(1000), taken(1012, evening)], 1013), { am: 1024, pm: 1036 });
   assert.deepEqual(status([taken(1000, evHalf)], 1001), { am: 1024, pm: 1012 });
 }
+
+// A routine with several drugs is done once each has a record
+const both = routine({ entries: [ev1, cpa] });
+assert.equal(due(both, [taken(1000)], 1002), 1000);
+assert.equal(due(both, [taken(1000), taken(1000.5, cpa)], 1002), 1012);
+assert.equal(due(both, [linked(1003, 1000), linked(1003, 1000, cpa)], 1003), 1012);
+
+// Editing: a replaced drug keeps its record, a moved schedule is not marked as done
+assert.equal(due(routine({ entries: [cpa] }), [linked(1000, 1000)], 1002), 1012);
+assert.equal(due(routine({ intervalHours: 24, startTimeH: 1012 }), [linked(1000, 1000)], 1002), 1012);
+
+// Forecast slots exclude past, skipped, recorded and planned occurrences
+const times = (r: Routine, events: DoseEvent[], until: number) => upcomingSlots([r], events, 1001, until).map((s) => s.timeH);
+assert.deepEqual(times(routine(), [], 1036), [1012, 1024, 1036]);
+assert.deepEqual(times(routine(), [taken(1024)], 1036), [1012, 1036]);
+assert.deepEqual(times(routine({ skippedThroughH: 1012 }), [linked(1024, 1024)], 1036), [1036]);
+assert.deepEqual(times(routine({ startTimeH: 1030 }), [], 1036), [1030]);
+assert.deepEqual(times(routine({ enabled: false }), [], 1036), []);
+
+const ics = scheduleIcs([routine()], [makeEvent(presets[4], 990, 60)], 1000);
+assert.equal(ics.match(/BEGIN:VALARM/g)?.length, 2);
+assert.equal(ics.match(/END:VALARM\r\nEND:VEVENT/g)?.length, 2);
 console.log('Routine due times, skips and dose assignment verified.');

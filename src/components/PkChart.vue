@@ -62,6 +62,7 @@ interface ChartPrefs {
   showEventMarkers: boolean;
   showCi: boolean;
   showUncalibrated: boolean;
+  showScheduled: boolean;
   showTargetRange: boolean;
   targetRangeMode: '100-200' | '50-150' | '200-300' | 'custom';
   customMin: number;
@@ -78,6 +79,7 @@ const DEFAULT_PREFS: ChartPrefs = {
   showEventMarkers: true,
   showCi: true,
   showUncalibrated: false,
+  showScheduled: true,
   showTargetRange: true,
   targetRangeMode: '100-200',
   customMin: 80,
@@ -102,6 +104,7 @@ function loadPrefs(): ChartPrefs {
       showEventMarkers: typeof p.showEventMarkers === 'boolean' ? p.showEventMarkers : DEFAULT_PREFS.showEventMarkers,
       showCi: typeof p.showCi === 'boolean' ? p.showCi : DEFAULT_PREFS.showCi,
       showUncalibrated: typeof p.showUncalibrated === 'boolean' ? p.showUncalibrated : DEFAULT_PREFS.showUncalibrated,
+      showScheduled: typeof p.showScheduled === 'boolean' ? p.showScheduled : DEFAULT_PREFS.showScheduled,
       showTargetRange: typeof p.showTargetRange === 'boolean' ? p.showTargetRange : DEFAULT_PREFS.showTargetRange,
       targetRangeMode: validTarget.includes(p.targetRangeMode) ? p.targetRangeMode : DEFAULT_PREFS.targetRangeMode,
       customMin: Number.isFinite(Number(p.customMin)) ? Math.max(0, Number(p.customMin)) : DEFAULT_PREFS.customMin,
@@ -115,6 +118,7 @@ function loadPrefs(): ChartPrefs {
 const props = defineProps<{
   simulator: PkSimulator;
   whatIfSimulator?: PkSimulator | null;
+  scheduleSimulator?: PkSimulator | null;
   labs: LabResult[];
   darkMode?: boolean;
 }>();
@@ -123,7 +127,7 @@ const emit = defineEmits<{
   (e: 'openAdd'): void;
   (e: 'openImport'): void;
   (e: 'editEvent', ev: DoseEvent): void;
-  (e: 'targetChange', range: { min: number; max: number; forecastHours: number }): void;
+  (e: 'targetChange', range: { min: number; max: number; forecastHours: number; chartHours: number }): void;
 }>();
 
 const chartContainer = ref<HTMLDivElement | null>(null);
@@ -143,6 +147,7 @@ const showNowLine = ref<boolean>(init.showNowLine);
 const showEventMarkers = ref<boolean>(init.showEventMarkers);
 const showCi = ref<boolean>(init.showCi);
 const showUncalibrated = ref<boolean>(init.showUncalibrated);
+const showScheduled = ref<boolean>(init.showScheduled);
 const showTargetRange = ref<boolean>(init.showTargetRange);
 const targetRangeMode = ref<'100-200' | '50-150' | '200-300' | 'custom'>(init.targetRangeMode);
 const customMin = ref<number>(init.customMin);
@@ -160,6 +165,7 @@ function savePrefs() {
       showEventMarkers: showEventMarkers.value,
       showCi: showCi.value,
       showUncalibrated: showUncalibrated.value,
+      showScheduled: showScheduled.value,
       showTargetRange: showTargetRange.value,
       targetRangeMode: targetRangeMode.value,
       customMin: customMin.value,
@@ -182,6 +188,7 @@ watch(
     showEventMarkers,
     showCi,
     showUncalibrated,
+    showScheduled,
     showTargetRange,
     targetRangeMode,
     customMin,
@@ -212,6 +219,7 @@ const effectiveShowCpa = computed(() => showCpa.value && hasCpaEvents.value);
 const FUTURE_OPTIONS = [24, 48, 72, 168, 336] as const;
 const futureLabel = (h: number) => t('chart.futureDays', { days: h / 24 });
 const DISPLAY_TOGGLES = [
+  { key: 'scheduled', r: showScheduled, label: 'chart.scheduled' },
   { key: 'now', r: showNowLine, label: 'chart.nowLine' },
   { key: 'cpa', r: showCpa, label: 'chart.cpaLine' },
   { key: 'breakdown', r: showBreakdown, label: 'chart.breakdown' },
@@ -242,14 +250,6 @@ const nowTimestamp = useNow();
 const { e2Unit, unitLabel, scaleFactor, fromPgMl } = useE2Unit();
 const uVal = (pgMl: number) => Math.round(fromPgMl(pgMl) * 10) / 10;
 const uFmt = (pgMl: number, d?: number) => fromPgMl(pgMl).toFixed(d ?? (e2Unit.value === 'pmol/l' ? 0 : 1));
-
-watch(
-  [activeTargetRange, futureHours],
-  ([range, fh]) => {
-    emit('targetChange', { min: range.min, max: range.max, forecastHours: fh });
-  },
-  { immediate: true }
-);
 
 function getDataUrl(): string | null {
   if (!chartInstance) return null;
@@ -313,11 +313,21 @@ const timeRangeBounds = computed(() => {
   }
 });
 
+const chartHours = computed(() => Math.ceil(timeRangeBounds.value.endH - nowTimestamp.value / 3600000));
+watch(
+  [activeTargetRange, futureHours, chartHours],
+  ([range, fh, ch]) => {
+    emit('targetChange', { min: range.min, max: range.max, forecastHours: fh, chartHours: ch });
+  },
+  { immediate: true }
+);
+
+const activeSchedule = computed(() => (showScheduled.value ? props.scheduleSimulator ?? null : null));
+
 const futureTrajectory = computed(() => {
-  const sim = props.simulator;
+  const sim = activeSchedule.value ?? props.simulator;
   const nowH = nowTimestamp.value / 3600000;
   const currentE2 = sim.concentrationAt(nowH);
-  const currentDcdt = sim.dCdtAt(nowH);
   const fH = Number(futureHours.value) || 48;
 
   let minFutureE2 = currentE2;
@@ -347,11 +357,11 @@ const futureTrajectory = computed(() => {
     prevC = c;
   }
 
-  return { nowH, currentE2, currentDcdt, fH, samples, minFutureE2, minFutureH, peakFound, peakFutureE2, peakFutureH };
+  return { nowH, currentE2, fH, samples, minFutureE2, minFutureH, peakFound, peakFutureE2, peakFutureH };
 });
 
 const futurePlanning = computed(() => {
-  const { nowH, currentE2, currentDcdt, fH, samples, minFutureE2, minFutureH, peakFound, peakFutureE2, peakFutureH } = futureTrajectory.value;
+  const { nowH, currentE2, fH, samples, minFutureE2, minFutureH, peakFound, peakFutureE2, peakFutureH } = futureTrajectory.value;
   const targetMin = activeTargetRange.value.min;
 
   let dropBelowH: number | null = null;
@@ -373,7 +383,6 @@ const futurePlanning = computed(() => {
 
   return {
     currentE2,
-    currentDcdtStr: `${currentDcdt > 0 ? '+' : ''}${currentDcdt.toFixed(1)}`,
     targetMin,
     futureHours: fH,
     dropBelowH,
@@ -407,10 +416,9 @@ const peakSentenceHtml = computed(() => {
   const fp = futurePlanning.value;
   const em = (v: string | number) => `<strong class="text-emerald-600 dark:text-emerald-400 font-bold">${v}</strong>`;
   return t('chart.peakPrediction', {
-    dcdt: em(`${fp.currentDcdtStr.startsWith('+') ? '+' : ''}${(Number(fp.currentDcdtStr) * scaleFactor.value).toFixed(1)}`),
     time: em(fp.peakTimeFormatted),
     diff: fp.peakTimeDiffStr,
-    peak: `<strong>~${uFmt(fp.peakFutureE2, 0)}</strong>`,
+    peak: `<strong>${uFmt(fp.peakFutureE2, 0)}</strong>`,
     unit: unitLabel.value,
   });
 });
@@ -497,6 +505,10 @@ function updateChartOptions() {
   const wiSim = props.whatIfSimulator;
   const whatIfData = wiSim
     ? pts.map(p => [p.timestampMs, uVal(wiSim.concentrationAt(p.timeH))])
+    : [];
+  const schedSim = activeSchedule.value;
+  const scheduledData = schedSim
+    ? pts.filter(p => p.timestampMs >= nowMs).map(p => [p.timestampMs, uVal(schedSim.concentrationAt(p.timeH))])
     : [];
   const hasCi = showCi.value && calibActive && pts.some(p => Number.isFinite(p.e2Ci95Low));
   const ciLowData = hasCi ? pts.map(p => [p.timestampMs, uVal(p.e2Ci95Low)]) : [];
@@ -661,6 +673,22 @@ function updateChartOptions() {
       lineStyle: { width: 1.5, type: 'dotted', color: isDark ? '#94a3b8' : '#64748b' },
       itemStyle: { color: isDark ? '#94a3b8' : '#64748b' },
       z: 2,
+    });
+  }
+
+  // Recorded doses plus the upcoming routine occurrences
+  if (scheduledData.length > 0) {
+    series.push({
+      id: 'scheduled',
+      name: t('chart.scheduled'),
+      type: 'line',
+      yAxisIndex: 0,
+      data: scheduledData,
+      smooth: false,
+      showSymbol: false,
+      lineStyle: { width: 2.2, type: 'dashed', color: isDark ? '#fbbf24' : '#d97706' },
+      itemStyle: { color: isDark ? '#fbbf24' : '#d97706' },
+      z: 5,
     });
   }
 
@@ -1039,6 +1067,7 @@ watch(
   () => [
     props.simulator,
     props.whatIfSimulator,
+    activeSchedule.value,
     props.labs,
     nowTimestamp.value,
     locale.value,
@@ -1154,7 +1183,7 @@ onUnmounted(() => {
           {{ t('chart.target', { min: uFmt(activeTargetRange.min, 0), max: uFmt(activeTargetRange.max, 0) }) }} {{ unitLabel }}
         </span>
         <span
-          v-for="tg in DISPLAY_TOGGLES.filter((x) => x.r.value && (x.key !== 'cpa' || hasCpaEvents))"
+          v-for="tg in DISPLAY_TOGGLES.filter((x) => x.r.value && (x.key !== 'cpa' || hasCpaEvents) && (x.key !== 'scheduled' || scheduleSimulator))"
           :key="tg.key"
           class="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
         >{{ t(tg.label) }}</span>
@@ -1211,6 +1240,7 @@ onUnmounted(() => {
             <span class="font-bold text-slate-900 dark:text-slate-100 mr-1">{{ t('chart.trend') }}</span>
             <span v-if="futurePlanning.peakFound" v-html="peakSentenceHtml"></span>
           </div>
+          <div class="text-slate-500 dark:text-slate-400">{{ t(activeSchedule ? 'chart.basisScheduled' : 'chart.basisRecorded') }}</div>
           <div v-if="futurePlanning.isCurrentlyBelow" class="text-amber-700 dark:text-amber-400 font-semibold">
             {{ t('chart.belowTarget', { cur: uFmt(futurePlanning.currentE2), min: uFmt(futurePlanning.targetMin, 0), unit: unitLabel }) }}
           </div>

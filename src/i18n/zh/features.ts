@@ -34,6 +34,12 @@ export const routine = {
   skip: '跳过',
   skipped: '已跳过本次计划',
   following: '再下一次: {time}',
+  editing: '正在编辑计划',
+  emptyHint: '设定用药间隔后，这里会显示下次计划，并反映到图表预测中。',
+  allPaused: '所有定期计划均已暂停。',
+  setup: '设置定期计划',
+  notifHint: '只有在打开本应用时才会收到通知。若需在关闭时提醒，请从定期计划导出“日历 (.ics)”并添加到日历应用。',
+  icsHint: '日历 (.ics) 附带计划时间的提醒。修改计划后请重新导出。',
   notifLabel: '浏览器通知 (标签页开启时)',
   notifDenied: '通知权限未开启，请检查浏览器的网站权限设置。',
   notifBody: '计划用药时间到了: {name}',
@@ -64,6 +70,7 @@ export const whatif = {
 
 export const calc = {
   confirmDelete: '删除此凝胶产品吗？',
+  editing: '正在编辑凝胶产品',
   syringeTitle: '注射器体积计算',
   vialConc: '药瓶浓度:',
   concInput: '浓度 (mg/mL)',

@@ -190,6 +190,7 @@ const segBtn = (on: boolean) =>
           <span class="w-9 h-5 bg-slate-200 rounded-full dark:bg-slate-700 peer-checked:bg-indigo-600 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:after:translate-x-4 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-500"></span>
         </span>
       </label>
+      <p v-if="isNotificationSupported()" class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{{ t('routine.notifHint') }}</p>
       <p v-if="notifDenied" class="text-[11px] text-amber-700 dark:text-amber-400">{{ t('routine.notifDenied') }}</p>
     </section>
 

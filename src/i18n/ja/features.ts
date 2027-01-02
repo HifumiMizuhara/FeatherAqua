@@ -34,6 +34,12 @@ export const routine = {
   skip: 'スキップ',
   skipped: '今回の予定をスキップしました',
   following: 'その次: {time}',
+  editing: 'スケジュールを編集中',
+  emptyHint: '投薬の間隔を登録すると、次の予定をここに表示し、グラフの予測にも反映します。',
+  allPaused: 'すべての定期スケジュールを停止中です。',
+  setup: '定期スケジュールを設定',
+  notifHint: '通知が届くのは、このアプリを開いている間だけです。閉じている間も知らせるには、定期スケジュールから「カレンダー (.ics)」を書き出し、カレンダーアプリに追加してください。',
+  icsHint: 'カレンダー (.ics) は予定時刻のアラーム付きです。スケジュールを変更したら、もう一度書き出してください。',
   notifLabel: 'ブラウザ通知 (タブ表示中)',
   notifDenied: '通知が許可されていません。ブラウザのサイト設定を確認してください。',
   notifBody: '予定の投薬時刻です: {name}',
@@ -64,6 +70,7 @@ export const whatif = {
 
 export const calc = {
   confirmDelete: 'このジェル製品を削除しますか？',
+  editing: 'ジェル製品を編集中',
   syringeTitle: 'シリンジ液量計算',
   vialConc: 'バイアル濃度:',
   concInput: '濃度 (mg/mL)',

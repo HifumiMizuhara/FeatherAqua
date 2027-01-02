@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CalendarClock, CheckCircle2, Clock, Settings } from 'lucide-vue-next';
+import { CalendarClock, CheckCircle2, Clock, Plus, Settings } from 'lucide-vue-next';
 import type { DoseEvent, Routine } from '../types';
 import { getActiveRoutinesStatus, type NextDueInfo } from '../composables/useRoutines';
 import { useNow } from '../composables/useNow';
@@ -39,7 +39,6 @@ function formatDiff(diffH: number): string {
 
 <template>
   <section
-    v-if="items.length > 0"
     class="bg-white dark:bg-slate-900 border border-indigo-200/70 dark:border-indigo-900/50 rounded-2xl shadow-sm p-3.5 sm:p-4 space-y-2.5"
   >
     <div class="flex items-center justify-between gap-2">
@@ -50,6 +49,7 @@ function formatDiff(diffH: number): string {
         <h2 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">{{ t('routine.nextTitle') }}</h2>
       </div>
       <button
+        v-if="routines.length"
         type="button"
         @click="emit('manage')"
         class="inline-flex items-center gap-1 min-h-9 px-2.5 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
@@ -58,7 +58,18 @@ function formatDiff(diffH: number): string {
       </button>
     </div>
 
-    <div class="space-y-2">
+    <div v-if="items.length === 0" class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-xs text-slate-500 dark:text-slate-400">{{ t(routines.length ? 'routine.allPaused' : 'routine.emptyHint') }}</p>
+      <button
+        v-if="!routines.length"
+        type="button"
+        @click="emit('manage')"
+        class="inline-flex items-center gap-1 min-h-10 px-3 rounded-lg text-xs font-semibold border border-indigo-300 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-500"
+      >
+        <Plus class="w-3.5 h-3.5" aria-hidden="true" /> {{ t('routine.setup') }}
+      </button>
+    </div>
+    <div v-else class="space-y-2">
       <div
         v-for="info in items"
         :key="info.routine.id"

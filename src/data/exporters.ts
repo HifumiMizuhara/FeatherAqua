@@ -137,7 +137,10 @@ export function exportPackageJson(pkg: FullHRTJson) {
   downloadBlob(JSON.stringify(pkg, null, 2), `hrt-tracker-export-${dateTag}.json`, 'application/json');
 }
 
-export function exportScheduleIcs(routines: Routine[], events: DoseEvent[], nowH = Date.now() / 3600000) {
+const alarm = (summary: string) =>
+  ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT0M', `DESCRIPTION:${icsEscape(summary)}`, 'END:VALARM'];
+
+export function scheduleIcs(routines: Routine[], events: DoseEvent[], nowH = Date.now() / 3600000): string {
   const stamp = icsDateUtc(new Date());
   const lines = [
     'BEGIN:VCALENDAR',
@@ -164,6 +167,7 @@ export function exportScheduleIcs(routines: Routine[], events: DoseEvent[], nowH
       `RRULE:${rrule}`,
       `SUMMARY:${icsEscape(summary)}`,
       `DESCRIPTION:${icsEscape(r.entries.map(describe).join(' + '))}`,
+      ...alarm(summary),
       'END:VEVENT'
     );
   }
@@ -180,18 +184,24 @@ export function exportScheduleIcs(routines: Routine[], events: DoseEvent[], nowH
     const end = new Date(due.getTime() + 15 * 60000);
     const rate = p.extras?.releaseRateUGPerDay;
     const label = rate ? `Patch ${rate} µg/d` : `${p.ester} ${p.doseMG}mg`;
+    const summary = `Patch Removal: ${label} (${wearH}h)`;
     lines.push(
       'BEGIN:VEVENT',
       `UID:patch-due-${p.id}@featheraqua`,
       `DTSTAMP:${stamp}`,
       `DTSTART:${icsDateUtc(due)}`,
       `DTEND:${icsDateUtc(end)}`,
-      `SUMMARY:${icsEscape(`Patch Removal: ${label} (${wearH}h)`)}`,
+      `SUMMARY:${icsEscape(summary)}`,
+      ...alarm(summary),
       'END:VEVENT'
     );
   }
 
   lines.push('END:VCALENDAR');
+  return lines.join('\r\n') + '\r\n';
+}
+
+export function exportScheduleIcs(routines: Routine[], events: DoseEvent[]) {
   const dateTag = new Date().toISOString().slice(0, 10);
-  downloadBlob(lines.join('\r\n') + '\r\n', `featheraqua-schedule-${dateTag}.ics`, 'text/calendar;charset=utf-8');
+  downloadBlob(scheduleIcs(routines, events), `featheraqua-schedule-${dateTag}.ics`, 'text/calendar;charset=utf-8');
 }

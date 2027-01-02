@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onActivated } from 'vue';
-import { Plus, Trash2, ChevronDown, X } from 'lucide-vue-next';
+import { ref, computed, nextTick, onActivated, watch } from 'vue';
+import { Check, Edit2, Plus, Trash2, ChevronDown, X } from 'lucide-vue-next';
 import type { SymptomLog } from '../types';
 import type { PkSimulator } from '../pk/pk_model';
 import { useE2Unit } from '../composables/useUnit';
 import { askConfirm } from '../composables/useConfirm';
-import { formatDateTimeLocalInput, parseDateTimeLocalInput, formatTimeH } from '../utils/formatters';
+import { formatDateTimeLocalInput, parseDateTimeLocalInput, formatTimeH, timeHToDate } from '../utils/formatters';
 import { t, type MessageKey } from '../i18n';
 
 const props = defineProps<{
@@ -15,6 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'add', log: SymptomLog): void;
+  (e: 'update', log: SymptomLog): void;
   (e: 'delete', id: string): void;
 }>();
 
@@ -28,8 +29,52 @@ const note = ref('');
 
 // The panel stays alive across tabs: keep a draft, but refresh the default time of an untouched form.
 let defaultDate = dateStr.value;
+const editingId = ref<string | null>(null);
+const formEl = ref<HTMLFormElement>();
+const formKey = () => JSON.stringify([dateStr.value, mood.value, selectedTags.value, note.value]);
+let editSnapshot = '';
+
+function resetForm() {
+  editingId.value = null;
+  mood.value = 3;
+  selectedTags.value = [];
+  note.value = '';
+  dateStr.value = defaultDate = formatDateTimeLocalInput(new Date());
+}
+
+const hasDraft = () => editingId.value
+  ? formKey() !== editSnapshot
+  : dateStr.value !== defaultDate || mood.value !== 3 || selectedTags.value.length > 0 || Boolean(note.value.trim());
+
+async function startEdit(log: SymptomLog) {
+  if (hasDraft() && !await askConfirm({
+    message: t('entry.discard'),
+    confirmLabel: t('entry.discardOk'),
+    destructive: true,
+  })) return;
+  editingId.value = log.id;
+  dateStr.value = formatDateTimeLocalInput(timeHToDate(log.timeH));
+  mood.value = log.mood;
+  selectedTags.value = [...log.tags];
+  note.value = log.note ?? '';
+  editSnapshot = formKey();
+  showForm.value = true;
+  await nextTick();
+  formEl.value?.scrollIntoView({ block: 'center' });
+  formEl.value?.querySelector('input')?.focus({ preventScroll: true });
+}
+
+function cancelForm() {
+  if (editingId.value) resetForm();
+  showForm.value = false;
+}
+
+// The edited record can vanish through undo, import or another browser tab; keep the input as a new one.
+watch(() => props.logs, (logs) => {
+  if (editingId.value && !logs.some((l) => l.id === editingId.value)) editingId.value = null;
+});
 onActivated(() => {
-  if (dateStr.value !== defaultDate || mood.value !== 3 || selectedTags.value.length || note.value.trim()) return;
+  if (editingId.value || hasDraft()) return;
   dateStr.value = defaultDate = formatDateTimeLocalInput(new Date());
 });
 
@@ -65,18 +110,18 @@ function toggleTag(id: string) {
 function submit() {
   const timeH = parseDateTimeLocalInput(dateStr.value);
   if (!Number.isFinite(timeH)) return;
+  const prev = props.logs.find((l) => l.id === editingId.value);
+  const sameTime = prev && dateStr.value === formatDateTimeLocalInput(timeHToDate(prev.timeH));
   const entry: SymptomLog = {
-    id: `sym_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-    timeH,
+    id: prev?.id ?? `sym_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    timeH: sameTime ? prev.timeH : timeH,
     mood: mood.value,
     tags: [...selectedTags.value],
   };
   if (note.value.trim()) entry.note = note.value.trim();
-  emit('add', entry);
-  selectedTags.value = [];
-  note.value = '';
-  mood.value = 3;
-  dateStr.value = defaultDate = formatDateTimeLocalInput(new Date());
+  if (prev) emit('update', entry);
+  else emit('add', entry);
+  resetForm();
   showForm.value = false;
 }
 
@@ -86,7 +131,9 @@ async function remove(id: string) {
     confirmLabel: t('events.delete'),
     destructive: true,
   });
-  if (ok) emit('delete', id);
+  if (!ok) return;
+  if (editingId.value === id) cancelForm();
+  emit('delete', id);
 }
 
 const sortedLogs = computed(() =>
@@ -132,6 +179,7 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
       <!-- On-demand compose form -->
       <form
         v-if="showForm"
+        ref="formEl"
         class="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 p-3 space-y-3"
         @submit.prevent="submit"
       >
@@ -199,10 +247,10 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
             class="flex-1 min-w-0 min-h-10 px-3 text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-pink-500/70"
           />
           <button
-            v-if="logs.length > 0"
+            v-if="logs.length > 0 || editingId"
             type="button"
             :aria-label="t('events.cancel')"
-            @click="showForm = false"
+            @click="cancelForm"
             class="w-10 h-10 grid place-items-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/70 shrink-0 transition-colors"
           >
             <X class="w-4 h-4" aria-hidden="true" />
@@ -211,7 +259,7 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
             type="submit"
             class="inline-flex items-center gap-1 min-h-10 px-4 rounded-xl text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500"
           >
-            <Plus class="w-4 h-4" aria-hidden="true" /> {{ t('lab.add') }}
+            <component :is="editingId ? Check : Plus" class="w-4 h-4" aria-hidden="true" /> {{ t(editingId ? 'entry.editSave' : 'lab.add') }}
           </button>
         </div>
       </form>
@@ -239,6 +287,10 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
             </div>
             <p v-if="item.log.note" class="text-slate-600 dark:text-slate-300 break-words">{{ item.log.note }}</p>
           </div>
+          <div class="flex items-center shrink-0">
+            <button type="button" :aria-label="t('events.edit')" :title="t('events.edit')" @click="startEdit(item.log)" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500">
+              <Edit2 class="w-4 h-4" aria-hidden="true" />
+            </button>
           <button
             type="button"
             :aria-label="t('events.delete')"
@@ -247,6 +299,7 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
           >
             <Trash2 class="w-4 h-4" aria-hidden="true" />
           </button>
+          </div>
         </li>
       </ul>
       <p v-else-if="!showForm" class="text-xs text-slate-400 text-center py-2">{{ t('symptom.empty') }}</p>
