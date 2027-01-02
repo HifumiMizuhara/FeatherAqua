@@ -8,6 +8,7 @@ export default {
   replace: "現在の投薬・採血記録と校正設定を置き換えます。続けますか？",
   replaceDemo: "デモ内の記録だけを置き換えます。デモ終了時に消えます。続けますか？",
   invalidFields: "形式・値またはIDの重複を確認してください（配列は0から開始）\n{msg}",
+  imported: "データを取り込みました",
   readError: "ファイルを読み込めませんでした。",
   saved: "保存済み",
   syncedFromTab: "別のタブの変更を反映しました",

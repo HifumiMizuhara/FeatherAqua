@@ -1,4 +1,4 @@
-import type { DoseEvent, LabResult, Routine } from '../types';
+import type { DoseEvent, FullHRTJson, LabResult, Routine } from '../types';
 import { findPatchRemoval, normalizeRoute } from '../pk/pk_model';
 import { convertToPgMl } from '../pk/calibration';
 import { formatTimeH, timeHToDate } from '../utils/formatters';
@@ -130,6 +130,11 @@ function icsDateUtc(d: Date): string {
 
 function icsEscape(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+}
+
+export function exportPackageJson(pkg: FullHRTJson) {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  downloadBlob(JSON.stringify(pkg, null, 2), `hrt-tracker-export-${dateTag}.json`, 'application/json');
 }
 
 export function exportScheduleIcs(routines: Routine[], events: DoseEvent[], nowH = Date.now() / 3600000) {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ChoiceGroup from './ChoiceGroup.vue';
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick, onActivated, watch } from 'vue';
 import { FlaskConical, Plus, Trash2, Edit2, Eye, EyeOff, Check, X, Cpu, Waves, Sparkles, ChevronDown, BarChart3 } from 'lucide-vue-next';
 import { t, type MessageKey } from '../i18n';
 import { normalizeRoute, type PkSimulator } from '../pk/pk_model';
@@ -57,6 +57,30 @@ const bmE1 = ref<string | number>('');
 const bmAlt = ref<string | number>('');
 const bmAst = ref<string | number>('');
 const error = ref('');
+const formArea = ref<HTMLElement>();
+const valueInput = ref<HTMLInputElement>();
+let editTrigger: HTMLElement | null = null;
+
+const formKey = () => JSON.stringify([
+  dateStr.value, String(valueStr.value), unit.value, assay.value, note.value, bmTUnit.value,
+  ...[bmT, bmLh, bmFsh, bmShbg, bmPrl, bmE1, bmAlt, bmAst].map((r) => String(r.value)),
+]);
+let pristine = formKey();
+
+// The panel stays alive across tabs: keep a draft, but refresh the default time of an untouched form.
+onActivated(() => {
+  if (editingId.value || formKey() !== pristine) return;
+  dateStr.value = formatDateTimeLocalInput(new Date());
+  pristine = formKey();
+});
+
+// The edited record can vanish through undo, import or another browser tab; keep the input as a new one.
+watch(() => props.labs, (labs) => {
+  if (editingId.value && !labs.some((l) => l.id === editingId.value)) {
+    editingId.value = null;
+    pristine = '';
+  }
+});
 
 function resetBiomarkers() {
   bmT.value = bmLh.value = bmFsh.value = bmShbg.value = bmPrl.value = bmE1.value = bmAlt.value = bmAst.value = '';
@@ -68,7 +92,14 @@ function setNow() {
   error.value = '';
 }
 
-function startEdit(lab: LabResult) {
+async function startEdit(lab: LabResult, e: MouseEvent) {
+  const trigger = e.currentTarget as HTMLElement;
+  if (formKey() !== pristine && !await askConfirm({
+    message: t('entry.discard'),
+    confirmLabel: t('entry.discardOk'),
+    destructive: true,
+  })) return;
+  editTrigger = trigger;
   editingId.value = lab.id;
   dateStr.value = formatDateTimeLocalInput(timeHToDate(lab.timeH));
   valueStr.value = String(lab.concValue);
@@ -87,6 +118,10 @@ function startEdit(lab: LabResult) {
   bmAst.value = b.ast != null ? String(b.ast) : '';
   showBiomarkersForm.value = Object.keys(b).some((k) => k !== 'tUnit');
   error.value = '';
+  pristine = formKey();
+  await nextTick();
+  formArea.value?.scrollIntoView({ block: 'start' });
+  valueInput.value?.focus({ preventScroll: true });
 }
 
 function cancelEdit() {
@@ -98,6 +133,17 @@ function cancelEdit() {
   showBiomarkersForm.value = false;
   error.value = '';
   dateStr.value = formatDateTimeLocalInput(new Date());
+  pristine = formKey();
+}
+
+async function finishEdit() {
+  const trigger = editTrigger;
+  cancelEdit();
+  editTrigger = null;
+  await nextTick();
+  if (!trigger?.isConnected) return;
+  trigger.scrollIntoView({ block: 'center' });
+  trigger.focus({ preventScroll: true });
 }
 
 const conversionPreview = computed(() => {
@@ -153,7 +199,7 @@ function submit() {
   if (editingId.value) {
     const prev = props.labs.find((l) => l.id === editingId.value);
     emit('update', { ...(prev?.excluded ? { excluded: true } : {}), ...base });
-    cancelEdit();
+    finishEdit();
   } else {
     emit('add', base);
     valueStr.value = '';
@@ -162,6 +208,7 @@ function submit() {
     resetBiomarkers();
     showBiomarkersForm.value = false;
     dateStr.value = formatDateTimeLocalInput(new Date());
+    pristine = formKey();
   }
 }
 
@@ -322,12 +369,13 @@ function setMode(m: 'causal' | 'retrospective') {
       />
 
       <!-- Add / Edit lab form -->
+      <div ref="formArea" class="space-y-4 scroll-mt-20">
       <div
         v-if="editingId"
         class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-pink-50 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-900 text-xs text-pink-800 dark:text-pink-200"
       >
         <span class="font-semibold">{{ t('lab.editingBanner') }}</span>
-        <button type="button" class="underline font-semibold" @click="cancelEdit">{{ t('events.cancel') }}</button>
+        <button type="button" class="underline font-semibold" @click="finishEdit">{{ t('events.cancel') }}</button>
       </div>
 
       <form class="space-y-2.5" @submit.prevent="submit">
@@ -348,6 +396,7 @@ function setMode(m: 'causal' | 'retrospective') {
           <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
             {{ t('lab.concentration') }}
             <input
+              ref="valueInput"
               v-model="valueStr"
               type="number"
               step="any"
@@ -415,7 +464,7 @@ function setMode(m: 'causal' | 'retrospective') {
           <button
             v-if="editingId"
             type="button"
-            @click="cancelEdit"
+            @click="finishEdit"
             :aria-label="t('events.cancel')"
             class="min-h-11 min-w-11 grid place-items-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
@@ -431,6 +480,7 @@ function setMode(m: 'causal' | 'retrospective') {
           </button>
         </div>
       </form>
+      </div>
       <p v-if="error" id="lab-form-error" role="alert" class="text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
 
       <!-- Calibration settings -->
@@ -553,7 +603,7 @@ function setMode(m: 'causal' | 'retrospective') {
                   <Eye v-if="r.lab.excluded" class="w-4 h-4" aria-hidden="true" />
                   <EyeOff v-else class="w-4 h-4" aria-hidden="true" />
                 </button>
-                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab)">
+                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab, $event)">
                   <Edit2 class="w-4 h-4" aria-hidden="true" />
                 </button>
                 <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" :title="t('events.delete')" :aria-label="t('events.delete')" @click="confirmDelete(r.lab.id)">
@@ -656,7 +706,7 @@ function setMode(m: 'causal' | 'retrospective') {
                       <Eye v-if="r.lab.excluded" class="w-4 h-4" aria-hidden="true" />
                       <EyeOff v-else class="w-4 h-4" aria-hidden="true" />
                     </button>
-                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab)">
+                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab, $event)">
                       <Edit2 class="w-4 h-4" aria-hidden="true" />
                     </button>
                     <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" :title="t('events.delete')" :aria-label="t('events.delete')" @click="confirmDelete(r.lab.id)">

@@ -51,6 +51,14 @@ function onClose() {
         <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line">
           {{ activeRequest.message }}
         </p>
+        <button
+          v-if="activeRequest.extra"
+          type="button"
+          class="w-full min-h-11 px-4 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500"
+          @click="activeRequest.extra.run()"
+        >
+          {{ activeRequest.extra.label }}
+        </button>
         <form method="dialog" class="flex items-center justify-end gap-2 pt-2">
           <button
             ref="cancelBtn"

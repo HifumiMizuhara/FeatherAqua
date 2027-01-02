@@ -7,7 +7,8 @@ export function useLightDismissFallback(
   dialog: HTMLDialogElement,
   onRequestClose?: () => void
 ): () => void {
-  if ('closedBy' in HTMLDialogElement.prototype) {
+  // With a callback the dialog uses closedby="closerequest", so outside presses are always handled here.
+  if (!onRequestClose && 'closedBy' in HTMLDialogElement.prototype) {
     return () => {};
   }
 
@@ -22,7 +23,8 @@ export function useLightDismissFallback(
   };
   const onUp = (e: PointerEvent) => {
     if (pressedOutside && isOutside(e)) {
-      if (onRequestClose) onRequestClose();
+      // Wait until this press is over, or native light dismiss closes the confirmation it opens.
+      if (onRequestClose) setTimeout(onRequestClose);
       else dialog.close();
     }
     pressedOutside = false;

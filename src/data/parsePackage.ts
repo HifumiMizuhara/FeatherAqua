@@ -96,7 +96,9 @@ function parseRoutine(value: unknown, path: string, seen: Set<string>): Routine 
   const entries = r.entries.map((row, j) =>
     template(dose({ ...object(row, `${path}.entries[${j}]`), id: 'template', timeH: 0, weightKG: 60 }, `${path}.entries[${j}]`, new Set()))
   );
-  return { id, label: r.label, entries, intervalHours, startTimeH, enabled: r.enabled };
+  const out: Routine = { id, label: r.label, entries, intervalHours, startTimeH, enabled: r.enabled };
+  if (r.skippedThroughH !== undefined) out.skippedThroughH = time(r.skippedThroughH, path + '.skippedThroughH');
+  return out;
 }
 
 function parseSymptomLog(value: unknown, path: string, seen: Set<string>): SymptomLog {

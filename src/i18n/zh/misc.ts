@@ -8,6 +8,7 @@ export default {
   replace: "将替换当前用药、化验记录和校准设置。是否继续？",
   replaceDemo: "只替换演示记录，退出演示后更改将丢失。是否继续？",
   invalidFields: "请检查格式、数值或重复的 ID（数组从 0 开始）\n{msg}",
+  imported: "已导入数据",
   readError: "无法读取文件。",
   saved: "已保存",
   syncedFromTab: "已同步其他标签页的更改",

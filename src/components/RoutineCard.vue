@@ -15,6 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'logRoutine', info: NextDueInfo, atScheduledTime: boolean): void;
+  (e: 'skipRoutine', info: NextDueInfo): void;
   (e: 'manage'): void;
 }>();
 
@@ -25,16 +26,14 @@ const items = computed(() =>
 );
 
 function formatDiff(diffH: number): string {
-  const abs = Math.abs(diffH);
-  if (abs < 1) {
-    return t('routine.mins', { n: Math.max(1, Math.round(abs * 60)) });
-  }
-  if (abs < 48) {
-    const h = Math.floor(abs);
-    const m = Math.round((abs - h) * 60);
+  const total = Math.max(1, Math.round(Math.abs(diffH) * 60));
+  if (total < 60) return t('routine.mins', { n: total });
+  if (total < 48 * 60) {
+    const h = Math.floor(total / 60);
+    const m = total % 60;
     return m > 0 ? t('routine.hm', { h, m }) : t('routine.hours', { h });
   }
-  return t('routine.days', { d: (abs / 24).toFixed(1) });
+  return t('routine.days', { d: (total / 1440).toFixed(1) });
 }
 </script>
 
@@ -84,8 +83,19 @@ function formatDiff(diffH: number): string {
             <Clock class="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>{{ formatTimeH(info.dueTimeH, 'MM-dd HH:mm') }} · {{ info.routine.entries.map(describe).join(' + ') }}</span>
           </div>
+          <div v-if="info.isOverdue" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {{ t('routine.following', { time: formatTimeH(info.followingTimeH, 'MM-dd HH:mm') }) }}
+          </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            v-if="info.isOverdue"
+            type="button"
+            @click="emit('skipRoutine', info)"
+            class="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-500"
+          >
+            {{ t('routine.skip') }}
+          </button>
           <button
             type="button"
             @click="emit('logRoutine', info, true)"

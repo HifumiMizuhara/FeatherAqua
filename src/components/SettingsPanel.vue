@@ -17,6 +17,7 @@ const props = defineProps<{
   labCount: number;
   routineCount: number;
   customGelCount: number;
+  canClear: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -134,7 +135,7 @@ const segBtn = (on: boolean) =>
         <button
           type="button"
           class="flex items-center gap-1 min-h-10 px-3 py-1.5 text-xs font-semibold rounded-xl border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:cursor-not-allowed"
-          :disabled="eventCount === 0 && labCount === 0"
+          :disabled="!canClear"
           @click="emit('clearAll')"
         >
           <Trash2 class="w-3.5 h-3.5" aria-hidden="true" /> {{ t('nav.clear') }}

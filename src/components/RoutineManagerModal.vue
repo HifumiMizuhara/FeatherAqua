@@ -34,6 +34,8 @@ const releaseRate = ref<number>(50);
 const plannedWearHours = ref<number>(DEFAULT_PATCH_WEAR_HOURS);
 const intervalHours = ref<number>(12);
 const startStr = ref(formatDateTimeLocalInput(new Date()));
+const formKey = () => JSON.stringify([label.value, route.value, ester.value, doseMG.value, releaseRate.value, plannedWearHours.value, intervalHours.value, startStr.value]);
+let pristine = formKey();
 
 watch(
   () => props.isOpen,
@@ -42,7 +44,11 @@ watch(
     const el = dialog.value;
     if (!el) return;
     if (open) {
-      startStr.value = formatDateTimeLocalInput(new Date());
+      // Keep an unfinished form, but never offer a stale default time.
+      if (formKey() === pristine) {
+        startStr.value = formatDateTimeLocalInput(new Date());
+        pristine = formKey();
+      }
       if (!el.open) el.showModal();
       if (!teardown) teardown = useLightDismissFallback(el);
     } else if (el.open) {
@@ -84,10 +90,15 @@ function addRoutine() {
   };
   emit('update', [...props.routines, item]);
   label.value = '';
+  pristine = formKey();
 }
 
 function toggleRoutine(id: string) {
-  emit('update', props.routines.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)));
+  emit('update', props.routines.map((r) => {
+    if (r.id !== id) return r;
+    // Occurrences that passed while paused were not missed.
+    return r.enabled ? { ...r, enabled: false } : { ...r, enabled: true, skippedThroughH: Date.now() / 3600000 };
+  }));
 }
 
 async function deleteRoutine(id: string) {

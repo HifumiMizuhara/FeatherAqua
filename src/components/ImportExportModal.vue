@@ -3,7 +3,7 @@ import { ref, shallowRef, computed, watch, nextTick, onUnmounted } from 'vue';
 import type { FullHRTJson, LabResult, Routine } from '../types';
 import { parsePackage } from '../data/parsePackage';
 import { mergePackages } from '../data/mergePackage';
-import { exportEventsCsv, exportLabsCsv, exportScheduleIcs } from '../data/exporters';
+import { exportEventsCsv, exportLabsCsv, exportPackageJson, exportScheduleIcs } from '../data/exporters';
 import { markBackupDone } from '../composables/useBackup';
 import { askConfirm } from '../composables/useConfirm';
 import { useLightDismissFallback } from '../utils/dialogLightDismiss';
@@ -63,7 +63,7 @@ watch(
       const el = dialog.value;
       if (el && !el.open) el.showModal();
       if (el && !teardownLightDismiss) {
-        teardownLightDismiss = useLightDismissFallback(el);
+        teardownLightDismiss = useLightDismissFallback(el, requestClose);
       }
     } else if (dialog.value?.open) {
       dialog.value.close();
@@ -78,6 +78,15 @@ onUnmounted(() => {
 function onDialogClose() {
   // Ignore a queued close event if the dialog has already reopened.
   if (props.isOpen && !dialog.value?.open) emit('close');
+}
+
+async function requestClose() {
+  if (pastedJsonText.value.trim() && !await askConfirm({
+    message: t('entry.discard'),
+    confirmLabel: t('entry.discardOk'),
+    destructive: true,
+  })) return;
+  emit('close');
 }
 
 function onTabKeydown(e: KeyboardEvent) {
@@ -166,13 +175,7 @@ async function processImport() {
 }
 
 function downloadJsonFile() {
-  const blob = new Blob([exportJsonString.value], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `hrt-tracker-export-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  exportPackageJson(props.currentPackage);
   markBackupDone();
 }
 
@@ -232,9 +235,10 @@ async function copyToClipboard() {
   <Teleport to="body">
     <dialog
       ref="dialog"
-      closedby="any"
+      closedby="closerequest"
       aria-labelledby="io-dialog-title"
       class="io-dialog"
+      @cancel.self.prevent="requestClose"
       @close="onDialogClose"
     >
       <div class="io-sheet">
@@ -285,7 +289,7 @@ async function copyToClipboard() {
           </div>
           <button
             type="button"
-            @click="emit('close')"
+            @click="requestClose"
             :aria-label="t('misc.close')"
             class="w-10 h-10 grid place-items-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
           >
@@ -460,7 +464,7 @@ async function copyToClipboard() {
         <div class="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5 sm:gap-3 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
           <button
             type="button"
-            @click="emit('close')"
+            @click="requestClose"
             class="min-h-11 px-4 text-xs sm:text-sm font-medium rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             {{ t('misc.close') }}

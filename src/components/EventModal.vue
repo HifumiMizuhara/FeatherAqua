@@ -104,7 +104,8 @@ function onPointerDown(e: PointerEvent) {
   pressedOutside = isOutsideDialog(e);
 }
 function onPointerUp(e: PointerEvent) {
-  if (pressedOutside && isOutsideDialog(e)) close();
+  // Wait until this press is over, or native light dismiss closes the confirmation it opens.
+  if (pressedOutside && isOutsideDialog(e)) setTimeout(close);
   pressedOutside = false;
 }
 

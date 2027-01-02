@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onActivated } from 'vue';
 import { Plus, Trash2, ChevronDown, X } from 'lucide-vue-next';
 import type { SymptomLog } from '../types';
 import type { PkSimulator } from '../pk/pk_model';
@@ -26,11 +26,23 @@ const mood = ref<number>(3);
 const selectedTags = ref<string[]>([]);
 const note = ref('');
 
+// The panel stays alive across tabs: keep a draft, but refresh the default time of an untouched form.
+let defaultDate = dateStr.value;
+onActivated(() => {
+  if (dateStr.value !== defaultDate || mood.value !== 3 || selectedTags.value.length || note.value.trim()) return;
+  dateStr.value = defaultDate = formatDateTimeLocalInput(new Date());
+});
+
 function onToggle(e: Event) {
   expanded.value = (e.target as HTMLDetailsElement).open;
   if (expanded.value && props.logs.length === 0) {
     showForm.value = true;
   }
+}
+
+function openForm() {
+  showForm.value = true;
+  if (dateStr.value === defaultDate) dateStr.value = defaultDate = formatDateTimeLocalInput(new Date());
 }
 
 const TAG_DEFS: { id: string; key: MessageKey }[] = [
@@ -63,7 +75,8 @@ function submit() {
   emit('add', entry);
   selectedTags.value = [];
   note.value = '';
-  dateStr.value = formatDateTimeLocalInput(new Date());
+  mood.value = 3;
+  dateStr.value = defaultDate = formatDateTimeLocalInput(new Date());
   showForm.value = false;
 }
 
@@ -108,7 +121,7 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
       <div v-if="!showForm" class="flex justify-end">
         <button
           type="button"
-          @click="showForm = true; dateStr = formatDateTimeLocalInput(new Date())"
+          @click="openForm"
           class="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl text-xs font-semibold text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
         >
           <Plus class="w-3.5 h-3.5" aria-hidden="true" />

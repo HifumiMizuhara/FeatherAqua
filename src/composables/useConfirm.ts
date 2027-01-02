@@ -6,6 +6,8 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** Optional side action that leaves the dialog open, e.g. downloading a backup first. */
+  extra?: { label: string; run: () => void };
 }
 
 const activeRequest = shallowRef<ConfirmOptions | null>(null);

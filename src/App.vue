@@ -4,8 +4,9 @@ import { DoseEvent, FullHRTJson, GelProduct, LabResult, Routine, SymptomLog } fr
 import { DEFAULT_PATCH_WEAR_HOURS, makeEvent, template, type Entry } from './data/doseEntry';
 import { useRecords, emptyPackage, STORAGE_KEY } from './data/records';
 import { createSimulator, readCalibrationSettings, writeCalibrationSettings, type CalibrationSettings } from './pk/factory';
+import { exportPackageJson } from './data/exporters';
 import { useTheme } from './composables/useTheme';
-import { useBackup } from './composables/useBackup';
+import { markBackupDone, useBackup } from './composables/useBackup';
 import { useNow } from './composables/useNow';
 import { getActiveRoutinesStatus, type NextDueInfo } from './composables/useRoutines';
 import { fireLocalNotification } from './composables/useNotifications';
@@ -174,13 +175,22 @@ function handleLogRoutine(info: NextDueInfo, atScheduledTime: boolean) {
   const timeH = atScheduledTime ? info.dueTimeH : Date.now() / 3600000;
   const past = before.events.filter((e) => e.timeH <= timeH).sort((a, b) => b.timeH - a.timeH);
   const weight = past[0]?.weightKG ?? 60;
-  const added = info.routine.entries.map((r) => makeEvent(r, timeH, weight));
+  const link = { routineId: info.routine.id, routineSlotH: info.dueTimeH };
+  const added = info.routine.entries.map((r) => makeEvent({ ...r, extras: { ...r.extras, ...link } }, timeH, weight));
   const after = {
     ...before,
     events: [...before.events, ...added].sort((a, b) => a.timeH - b.timeH),
   };
   hrtPackage.value = after;
   showUndo(before, after, t('entry.saved', { n: added.length }));
+}
+
+function handleSkipRoutine(info: NextDueInfo) {
+  const before = hrtPackage.value;
+  handleUpdateRoutines(routines.value.map((r) =>
+    r.id === info.routine.id ? { ...r, skippedThroughH: info.dueTimeH } : r
+  ));
+  showUndo(before, hrtPackage.value, t('routine.skipped'));
 }
 
 function handleUpdateGelProducts(next: GelProduct[]) {
@@ -534,11 +544,32 @@ async function handleDeleteEvent(id: string) {
   showUndo(before, after, t('events.deleted'));
 }
 
+const canClear = computed(() =>
+  Boolean(
+    hrtPackage.value.events.length || labs.value.length || symptomLogs.value.length || customGelProducts.value.length ||
+    Object.keys(hrtPackage.value.settings ?? {}).length
+  )
+);
+
 async function handleClearAll() {
   const ok = await askConfirm({
-    message: t('nav.confirmClear'),
+    message: t('nav.confirmClear', {
+      events: hrtPackage.value.events.length,
+      labs: labs.value.length,
+      symptoms: symptomLogs.value.length,
+      routines: routines.value.length,
+      favorites: hrtPackage.value.settings?.doseFavorites?.length ?? 0,
+      gels: customGelProducts.value.length,
+    }),
     confirmLabel: t('nav.clear'),
     destructive: true,
+    extra: {
+      label: t('nav.backupFirst'),
+      run: () => {
+        exportPackageJson(hrtPackage.value);
+        markBackupDone();
+      },
+    },
   });
   if (!ok) return;
   const before = hrtPackage.value;
@@ -548,8 +579,12 @@ async function handleClearAll() {
 }
 
 function handleImportPackage(pkg: FullHRTJson) {
+  const before = hrtPackage.value;
+  const recovering = status.value === 'loadFailed';
   importRecords(pkg);
   selectTab('home');
+  // After a failed load there is no earlier state worth returning to.
+  if (!recovering) showUndo(before, hrtPackage.value, t('misc.imported'));
 }
 
 const calibrationLabel = computed(() =>
@@ -637,6 +672,7 @@ const calibrationLabel = computed(() =>
           :routines="routines"
           :events="hrtPackage.events"
           @log-routine="handleLogRoutine"
+          @skip-routine="handleSkipRoutine"
           @manage="isRoutinesOpen = true"
         />
         <PkChart
@@ -664,39 +700,44 @@ const calibrationLabel = computed(() =>
       </div>
 
       <!-- Doses & Symptom log -->
-      <div v-if="activeTab === 'doses'" class="space-y-4">
-        <EventTable
-          ref="eventTableRef"
-          :events="hrtPackage.events"
-          :initial-route-filter="tableRoutePreset"
-          @add="handleOpenAdd"
-          @edit="handleEditEvent"
-          @copy="handleCopyEvent"
-          @remove-patch="handleRemovePatch"
-          @take-now="handleTakeNow"
-          @delete="handleDeleteEvent"
-        />
+      <EventTable
+        v-if="activeTab === 'doses'"
+        ref="eventTableRef"
+        :events="hrtPackage.events"
+        :initial-route-filter="tableRoutePreset"
+        @add="handleOpenAdd"
+        @edit="handleEditEvent"
+        @copy="handleCopyEvent"
+        @remove-patch="handleRemovePatch"
+        @take-now="handleTakeNow"
+        @delete="handleDeleteEvent"
+      />
+      <KeepAlive>
         <SymptomLogPanel
+          v-if="activeTab === 'doses'"
+          class="mt-4"
           :logs="symptomLogs"
           :simulator="simulator"
           @add="handleAddSymptom"
           @delete="handleDeleteSymptom"
         />
-      </div>
+      </KeepAlive>
 
       <!-- Labs -->
-      <LabPanel
-        v-if="activeTab === 'labs'"
-        :simulator="simulator"
-        :labs="labs"
-        :calibration="calibration"
-        :dark-mode="isDark"
-        @add="handleAddLab"
-        @update="handleUpdateLab"
-        @toggle-exclude="handleToggleExcludeLab"
-        @delete="handleDeleteLab"
-        @update:calibration="handleUpdateCalibration"
-      />
+      <KeepAlive>
+        <LabPanel
+          v-if="activeTab === 'labs'"
+          :simulator="simulator"
+          :labs="labs"
+          :calibration="calibration"
+          :dark-mode="isDark"
+          @add="handleAddLab"
+          @update="handleUpdateLab"
+          @toggle-exclude="handleToggleExcludeLab"
+          @delete="handleDeleteLab"
+          @update:calibration="handleUpdateCalibration"
+        />
+      </KeepAlive>
 
       <!-- Settings -->
       <SettingsPanel
@@ -707,6 +748,7 @@ const calibrationLabel = computed(() =>
         :lab-count="labs.length"
         :routine-count="routines.length"
         :custom-gel-count="customGelProducts.length"
+        :can-clear="canClear"
         @set-theme="setThemePref"
         @open-import="openImportExport('import')"
         @open-export="openImportExport('export')"

@@ -9,6 +9,8 @@ export interface DoseEventExtras {
   gelSite?: number | string; // 0: arm/trunk, 1: thigh, 2: scrotal
   site?: string;
   note?: string;
+  routineId?: string; // set when logged from a routine, with the occurrence it covers
+  routineSlotH?: number;
   [key: string]: any;
 }
 
@@ -45,6 +47,7 @@ export interface Routine {
   intervalHours: number;
   startTimeH: number;
   enabled: boolean;
+  skippedThroughH?: number; // occurrences up to this time need no record
 }
 
 export interface SymptomLog {
