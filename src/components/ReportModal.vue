@@ -205,10 +205,10 @@ function printReport() {
                 </tbody>
               </table>
             </div>
-            <p v-if="filteredEvents.length > 60" class="text-[11px] text-slate-500">{{ t('report.truncated', { n: filteredEvents.length }) }}</p>
+            <p v-if="filteredEvents.length > 60" class="text-xs text-slate-500">{{ t('report.truncated', { n: filteredEvents.length }) }}</p>
           </div>
 
-          <p class="text-[11px] text-slate-500 border-t border-slate-200 dark:border-slate-700 pt-2">{{ t('nav.disclaimer') }}</p>
+          <p class="text-xs text-slate-500 border-t border-slate-200 dark:border-slate-700 pt-2">{{ t('nav.disclaimer') }}</p>
         </div>
       </div>
     </dialog>

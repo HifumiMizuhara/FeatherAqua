@@ -29,6 +29,7 @@ export interface WhatIfPlanItem {
 
 const props = defineProps<{
   events: DoseEvent[];
+  scheduledEvents: DoseEvent[];
   labs: LabResult[];
   calibration: CalibrationSettings;
   targetMinPg: number;
@@ -143,10 +144,13 @@ const generatedOnly = computed<DoseEvent[]>(() => {
   return out;
 });
 
+/** Recorded and planned doses plus the upcoming routine occurrences */
+const currentPlan = computed(() => [...props.events, ...props.scheduledEvents].sort((a, b) => a.timeH - b.timeH));
+
 const combinedEvents = computed<DoseEvent[] | null>(() => {
   if (!active.value || generatedOnly.value.length === 0) return null;
   const nowH = nowMs.value / 3600000;
-  const base = replaceFuture.value ? props.events.filter((e) => e.timeH <= nowH) : props.events;
+  const base = replaceFuture.value ? props.events.filter((e) => e.timeH <= nowH) : currentPlan.value;
   return [...base, ...generatedOnly.value].sort((a, b) => a.timeH - b.timeH);
 });
 
@@ -187,7 +191,7 @@ function evalStats(events: DoseEvent[]) {
 
 const comparison = computed(() => {
   if (!expanded.value) return null;
-  const cur = evalStats(props.events);
+  const cur = evalStats(currentPlan.value);
   const wi = combinedEvents.value ? evalStats(combinedEvents.value) : null;
   return { cur, wi };
 });
@@ -216,11 +220,11 @@ function applyAsPlanned() {
         </span>
         <span class="min-w-0">
           <span class="block text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">{{ t('whatif.title') }}</span>
-          <span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">{{ t('whatif.subtitle') }}</span>
+          <span class="block text-xs text-slate-500 dark:text-slate-400 truncate">{{ t('whatif.subtitle') }}</span>
         </span>
       </span>
       <span class="flex items-center gap-2 shrink-0">
-        <span v-if="active && items.length" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-200">
+        <span v-if="active && items.length" class="text-xs font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-200">
           {{ t('whatif.activeBadge', { n: items.length }) }}
         </span>
         <ChevronDown class="disclosure-chevron w-4 h-4 text-slate-400" aria-hidden="true" />
@@ -252,24 +256,24 @@ function applyAsPlanned() {
             <ChoiceGroup v-if="ROUTE_ALLOWED_ESTERS[item.route].length > 1" class="col-span-full"
               v-model="item.ester" :label="t('entry.drug')" :options="ROUTE_ALLOWED_ESTERS[item.route]" />
             <label v-if="item.route === 'patchApply'">
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('entry.rate') }} (µg/day)</span>
+              <span class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('entry.rate') }} (µg/day)</span>
               <input v-model.number="item.releaseRateUGPerDay" type="number" min="0" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
             </label>
             <label v-else>
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('entry.amount') }} (mg)</span>
+              <span class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('entry.amount') }} (mg)</span>
               <input v-model.number="item.doseMG" type="number" min="0" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
             </label>
             <label>
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.startOffset') }}</span>
+              <span class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.startOffset') }}</span>
               <input min="0" v-model.number="item.offsetHours" type="number" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
             </label>
             <label>
-              <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.interval') }}</span>
+              <span class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.interval') }}</span>
               <input v-model.number="item.intervalHours" type="number" min="0" step="any" inputmode="decimal" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
             </label>
             <div class="flex items-end gap-1">
               <label class="flex-1 min-w-0">
-                <span class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.count') }}</span>
+                <span class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">{{ t('whatif.count') }}</span>
                 <input :value="item.intervalHours === 0 ? 1 : item.count" :disabled="item.intervalHours === 0"
                   @input="item.count = ($event.target as HTMLInputElement).valueAsNumber" type="number" min="1" max="30" inputmode="numeric" class="w-full min-h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
               </label>
@@ -284,7 +288,7 @@ function applyAsPlanned() {
             </div>
           </div>
           <p v-if="invalidItem(item)" role="alert" class="text-xs text-rose-600 dark:text-rose-400">{{ t('whatif.invalid') }}</p>
-          <div v-if="item.route === 'patchApply'" class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <div v-if="item.route === 'patchApply'" class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span>{{ t('patch.plannedLabel') }}</span>
             <input v-model.number="item.plannedWearHours" type="number" min="1" step="any" inputmode="decimal" class="w-20 min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums" />
           </div>
@@ -312,7 +316,7 @@ function applyAsPlanned() {
       <!-- Comparison summary -->
       <div v-if="comparison" class="grid gap-2 sm:grid-cols-2 text-xs">
         <div class="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1 tabular-nums">
-          <div class="font-bold text-slate-700 dark:text-slate-200">{{ t('whatif.currentLabel') }}</div>
+          <div class="font-bold text-slate-700 dark:text-slate-200">{{ t(scheduledEvents.length ? 'whatif.currentScheduled' : 'whatif.currentLabel') }}</div>
           <div class="text-slate-600 dark:text-slate-300">
             {{ t('whatif.avg') }} <b>{{ formatE2(comparison.cur.avg) }} {{ unitLabel }}</b> ·
             {{ t('whatif.peak') }} {{ formatE2(comparison.cur.peak, 0) }} /
@@ -329,7 +333,7 @@ function applyAsPlanned() {
           <div class="flex items-center justify-between gap-2">
             <span class="font-bold text-violet-700 dark:text-violet-300">{{ t('whatif.planLabel') }}</span>
             <span
-              class="text-[10px] font-bold px-1.5 py-0.5 rounded-md"
+              class="text-xs font-bold px-1.5 py-0.5 rounded-md"
               :class="comparison.wi.inTargetPct >= comparison.cur.inTargetPct
                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'
                 : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'"

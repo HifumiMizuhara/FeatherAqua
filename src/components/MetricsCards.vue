@@ -141,7 +141,7 @@ const currentDcdtInfo = computed(() => {
     <!-- Card 1: E2 Status (NOW) -->
     <div class="bg-gradient-to-br from-pink-500/10 via-pink-500/5 to-transparent bg-white dark:bg-slate-900 border border-pink-200/60 dark:border-pink-900/40 rounded-2xl p-3 sm:p-4 shadow-sm relative overflow-hidden flex flex-col justify-between">
       <div class="flex items-center justify-between gap-1">
-        <span class="text-[10px] sm:text-xs font-bold text-pink-600 dark:text-pink-400 uppercase tracking-wider truncate flex items-center gap-1.5">
+        <span class="text-xs font-bold text-pink-600 dark:text-pink-400 flex items-center gap-1.5">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true"></span>
           {{ t('metrics.e2') }}
         </span>
@@ -154,12 +154,12 @@ const currentDcdtInfo = computed(() => {
           <span class="text-2xl sm:text-3xl font-black text-slate-800 dark:text-slate-100 tracking-tight tabular-nums">
             {{ hasEvents ? formatE2(currentStatus.e2) : '—' }}
           </span>
-          <span v-if="hasEvents" class="text-[10px] sm:text-xs font-bold text-pink-500">{{ unitLabel }}</span>
+          <span v-if="hasEvents" class="text-xs font-bold text-pink-500">{{ unitLabel }}</span>
         </div>
 
         <div
           v-if="hasEvents"
-          class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold border shrink-0 transition-colors tabular-nums"
+          class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-xs font-bold border shrink-0 transition-colors tabular-nums"
           :class="[
             currentDcdtInfo.value > 0.1
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
@@ -173,27 +173,27 @@ const currentDcdtInfo = computed(() => {
           <TrendingDown v-else-if="currentDcdtInfo.value < -0.1" class="w-3 h-3" aria-hidden="true" />
           <Minus v-else class="w-2.5 h-2.5" aria-hidden="true" />
           <span>{{ currentDcdtInfo.text }}</span>
-          <span class="text-[9px] font-normal opacity-75">/h</span>
+          <span class="text-xs font-normal opacity-75">/h</span>
         </div>
       </div>
 
-      <div class="mt-1 flex flex-col gap-0.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
-        <div class="flex items-center gap-1 truncate">
+      <div class="mt-1 flex flex-col gap-0.5 text-xs text-slate-500 dark:text-slate-400">
+        <div class="flex items-center gap-1">
           <Clock class="w-3 h-3 flex-shrink-0 text-slate-400" aria-hidden="true" />
-          <span class="truncate">{{ currentStatus.e2DoseDiffText }}</span>
+          <span>{{ currentStatus.e2DoseDiffText }}</span>
         </div>
-        <div v-if="isArchived" class="text-[10px] text-amber-700 dark:text-amber-400 truncate">
+        <div v-if="isArchived" class="text-xs text-amber-700 dark:text-amber-400">
           {{ t('metrics.archivedNote') }}
         </div>
         <button
           v-if="currentStatus.calibFactor !== null"
           type="button"
           @click="emit('openLabs')"
-          class="flex items-center gap-1 text-[10px] font-medium text-rose-600 dark:text-rose-400 hover:underline text-left truncate rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+          class="flex items-center gap-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline text-left rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
         >
           <span>{{ t('metrics.calibrated', { f: currentStatus.calibFactor.toFixed(2) }) }}</span>
         </button>
-        <div v-if="currentDcdtInfo.peakPrediction" class="flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
+        <div v-if="currentDcdtInfo.peakPrediction" class="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
           <span>{{ t('metrics.peak', { time: currentDcdtInfo.peakPrediction.timeFormatted, c: formatE2(currentDcdtInfo.peakPrediction.peakC, 0) }) }}</span>
         </div>
@@ -203,7 +203,7 @@ const currentDcdtInfo = computed(() => {
     <!-- Card 2: CPA Status (NOW) -->
     <div class="bg-gradient-to-br from-indigo-500/10 via-indigo-500/5 to-transparent bg-white dark:bg-slate-900 border border-indigo-200/60 dark:border-indigo-900/40 rounded-2xl p-3 sm:p-4 shadow-sm relative overflow-hidden flex flex-col justify-between">
       <div class="flex items-center justify-between gap-1">
-        <span class="text-[10px] sm:text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider truncate flex items-center gap-1.5">
+        <span class="text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
           <span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" aria-hidden="true"></span>
           {{ t('metrics.cpa') }}
         </span>
@@ -215,11 +215,11 @@ const currentDcdtInfo = computed(() => {
         <span class="text-2xl sm:text-3xl font-black text-slate-800 dark:text-slate-100 tracking-tight tabular-nums">
           {{ hasCpaEvents ? currentStatus.cpa.toFixed(1) : '—' }}
         </span>
-        <span v-if="hasCpaEvents" class="text-[10px] sm:text-xs font-bold text-indigo-500">ng/mL</span>
+        <span v-if="hasCpaEvents" class="text-xs font-bold text-indigo-500">ng/mL</span>
       </div>
-      <div class="mt-1 flex items-center text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 gap-1 truncate">
+      <div class="mt-1 flex items-center text-xs text-slate-500 dark:text-slate-400 gap-1">
         <Clock class="w-3 h-3 flex-shrink-0 text-slate-400" aria-hidden="true" />
-        <span class="truncate">{{ currentStatus.cpaDoseDiffText }}</span>
+        <span>{{ currentStatus.cpaDoseDiffText }}</span>
       </div>
     </div>
 

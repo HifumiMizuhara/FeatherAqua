@@ -750,11 +750,11 @@ async function submit() {
               </summary>
               <div class="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-slate-100 dark:border-slate-800">
                 <div class="grid grid-cols-2 gap-2.5">
-                  <label class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <label class="text-xs font-medium text-slate-500 dark:text-slate-400">
                     {{ t('calc.concInput') }}
                     <input v-model.number="vialConcMgMl" type="number" min="0" step="any" inputmode="decimal" class="field-input mt-1 tabular-nums" />
                   </label>
-                  <label class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <label class="text-xs font-medium text-slate-500 dark:text-slate-400">
                     {{ t('calc.volInput') }}
                     <input
                       :value="syringeVolumeMl ? Number(syringeVolumeMl.ml.toFixed(3)) : ''"
@@ -887,7 +887,7 @@ async function submit() {
   @apply text-xs text-slate-500 dark:text-slate-400 font-normal;
 }
 .dose-dialog .badge {
-  @apply text-[11px] font-semibold text-pink-700 dark:text-pink-300 bg-pink-100/90 dark:bg-pink-950/70 rounded-full px-2 py-0.5;
+  @apply text-xs font-semibold text-pink-700 dark:text-pink-300 bg-pink-100/90 dark:bg-pink-950/70 rounded-full px-2 py-0.5;
 }
 .dose-dialog .header-icon {
   @apply w-10 h-10 grid place-items-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors;

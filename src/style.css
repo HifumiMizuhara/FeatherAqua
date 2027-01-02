@@ -402,20 +402,13 @@ details.disclosure-card[open] > summary .disclosure-chevron {
 /* Responsive medication log table (container-query driven) */
 .dose-table-region {
   container-type: inline-size;
-  overflow: auto;
-  max-block-size: min(70vh, 46rem);
+  overflow-x: auto;
 }
 
 .dose-table {
   inline-size: 100%;
   border-collapse: separate;
   border-spacing: 0;
-}
-
-.dose-table thead {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
 }
 
 .dose-table thead th {

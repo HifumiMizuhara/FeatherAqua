@@ -47,6 +47,11 @@ const assay = ref<'' | LabAssay>('');
 const note = ref('');
 const showBiomarkersForm = ref(false);
 const showCompare = ref(false);
+const showForm = ref(false);
+// Without any record the form is the only thing to do here.
+const formOpen = computed(() => showForm.value || props.labs.length === 0);
+const PAGE_SIZE = 10;
+const visibleCount = ref(PAGE_SIZE);
 const bmT = ref<string | number>('');
 const bmTUnit = ref<'ng/dl' | 'nmol/l' | 'ng/ml'>('ng/dl');
 const bmLh = ref<string | number>('');
@@ -119,6 +124,11 @@ async function startEdit(lab: LabResult, e: MouseEvent) {
   showBiomarkersForm.value = Object.keys(b).some((k) => k !== 'tUnit');
   error.value = '';
   pristine = formKey();
+  await revealForm();
+}
+
+async function revealForm() {
+  showForm.value = true;
   await nextTick();
   formArea.value?.scrollIntoView({ block: 'start' });
   valueInput.value?.focus({ preventScroll: true });
@@ -139,6 +149,7 @@ function cancelEdit() {
 async function finishEdit() {
   const trigger = editTrigger;
   cancelEdit();
+  showForm.value = false;
   editTrigger = null;
   await nextTick();
   if (!trigger?.isConnected) return;
@@ -202,6 +213,7 @@ function submit() {
     finishEdit();
   } else {
     emit('add', base);
+    showForm.value = false;
     valueStr.value = '';
     assay.value = '';
     note.value = '';
@@ -219,7 +231,10 @@ async function confirmDelete(id: string) {
     destructive: true,
   });
   if (!ok) return;
-  if (editingId.value === id) cancelEdit();
+  if (editingId.value === id) {
+    cancelEdit();
+    showForm.value = false;
+  }
   emit('delete', id);
 }
 
@@ -329,7 +344,7 @@ function setMode(m: 'causal' | 'retrospective') {
         </span>
         <span class="min-w-0">
           <h2 id="labs-table-heading" class="block text-sm font-bold text-slate-900 dark:text-slate-100">{{ t('lab.title') }}</h2>
-          <span class="block text-[11px] text-slate-500 dark:text-slate-400">
+          <span class="block text-xs text-slate-500 dark:text-slate-400">
             {{ labs.length === 0
               ? t('lab.subtitle')
               : !calibration.enabled
@@ -340,18 +355,28 @@ function setMode(m: 'causal' | 'retrospective') {
           </span>
         </span>
       </span>
-      <button
-        v-if="activeLabCount > 0 && simulator.events.length > 0"
-        type="button"
-        @click="showCompare = !showCompare"
-        :aria-expanded="showCompare"
-        class="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
-        :class="showCompare
-          ? 'bg-violet-50 border-violet-400 text-violet-700 dark:bg-violet-950/50 dark:border-violet-700 dark:text-violet-200'
-          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'"
-      >
-        <BarChart3 class="w-3.5 h-3.5" aria-hidden="true" /> {{ t('lab.compareModels') }}
-      </button>
+      <div v-if="labs.length > 0" class="flex flex-wrap items-center gap-2">
+        <button
+          v-if="activeLabCount > 0 && simulator.events.length > 0"
+          type="button"
+          @click="showCompare = !showCompare"
+          :aria-expanded="showCompare"
+          class="inline-flex items-center gap-1.5 min-h-9 px-3 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+          :class="showCompare
+            ? 'bg-violet-50 border-violet-400 text-violet-700 dark:bg-violet-950/50 dark:border-violet-700 dark:text-violet-200'
+            : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'"
+        >
+          <BarChart3 class="w-3.5 h-3.5" aria-hidden="true" /> {{ t('lab.compareModels') }}
+        </button>
+        <button
+          v-if="!formOpen"
+          type="button"
+          @click="revealForm"
+          class="inline-flex items-center gap-1 min-h-9 px-3 rounded-xl text-xs font-semibold bg-pink-600 hover:bg-pink-700 text-white shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500"
+        >
+          <Plus class="w-4 h-4" aria-hidden="true" /> {{ t('lab.record') }}
+        </button>
+      </div>
     </div>
 
     <div class="px-3.5 sm:px-5 pb-4 sm:pb-5 space-y-4 border-t border-slate-100 dark:border-slate-800 pt-4">
@@ -362,14 +387,8 @@ function setMode(m: 'causal' | 'retrospective') {
         :mode="calibration.mode"
         :dark-mode="darkMode"
       />
-      <BiomarkerTrendChart
-        v-if="labs.length >= 2"
-        :labs="labs"
-        :dark-mode="darkMode"
-      />
-
       <!-- Add / Edit lab form -->
-      <div ref="formArea" class="space-y-4 scroll-mt-20">
+      <div v-show="formOpen" ref="formArea" class="space-y-4 scroll-mt-20">
       <div
         v-if="editingId"
         class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-pink-50 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-900 text-xs text-pink-800 dark:text-pink-200"
@@ -382,8 +401,8 @@ function setMode(m: 'causal' | 'retrospective') {
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_9rem_11rem] gap-2 items-end">
           <div class="space-y-1">
             <div class="flex items-center justify-between gap-2">
-              <label for="lab-date" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{{ t('lab.time') }}</label>
-              <button type="button" class="text-[11px] font-semibold text-pink-600 dark:text-pink-400 hover:underline" @click="setNow">{{ t('entry.now') }}</button>
+              <label for="lab-date" class="text-xs font-semibold text-slate-500 dark:text-slate-400">{{ t('lab.time') }}</label>
+              <button type="button" class="text-xs font-semibold text-pink-600 dark:text-pink-400 hover:underline" @click="setNow">{{ t('entry.now') }}</button>
             </div>
             <input
               id="lab-date"
@@ -393,7 +412,7 @@ function setMode(m: 'causal' | 'retrospective') {
             />
           </div>
 
-          <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+          <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
             {{ t('lab.concentration') }}
             <input
               ref="valueInput"
@@ -414,13 +433,13 @@ function setMode(m: 'causal' | 'retrospective') {
           <ChoiceGroup v-model="unit" :label="t('lab.unit')" :options="['pg/ml', 'pmol/l'] as const" :display="u => u === 'pg/ml' ? 'pg/mL' : 'pmol/L'" />
         </div>
 
-        <p v-if="conversionPreview" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">{{ conversionPreview }}</p>
+        <p v-if="conversionPreview" class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{{ conversionPreview }}</p>
 
         <!-- Assay, note & collapsible biomarkers -->
         <div class="grid gap-2 lg:grid-cols-2">
           <ChoiceGroup v-model="assay" :label="t('lab.assay')" :options="['', 'lcms', 'eclia', 'other'] as const"
             :display="a => t(a === 'lcms' ? 'lab.assayLcms' : a === 'eclia' ? 'lab.assayEclia' : a === 'other' ? 'lab.assayOther' : 'lab.assayUnspecified')" />
-          <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+          <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
             {{ t('entry.noteLabel') }}
             <input
               v-model="note"
@@ -442,7 +461,7 @@ function setMode(m: 'causal' | 'retrospective') {
             <span>{{ t('lab.biomarkersTitle') }}</span>
             <ChevronDown class="disclosure-chevron w-4 h-4 text-slate-400" aria-hidden="true" />
           </summary>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3 pb-3 pt-1 text-[11px]">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3 pb-3 pt-1 text-xs">
             <div class="col-span-2">
               <label for="lab-bm-t" class="block">T</label>
               <div class="grid md:grid-cols-[1fr_auto] items-stretch gap-1 mt-0.5">
@@ -462,10 +481,10 @@ function setMode(m: 'causal' | 'retrospective') {
         </details>
         <div class="flex justify-end gap-1.5">
           <button
-            v-if="editingId"
+            v-if="editingId || labs.length > 0"
             type="button"
-            @click="finishEdit"
-            :aria-label="t('events.cancel')"
+            @click="editingId ? finishEdit() : (showForm = false)"
+            :aria-label="t(editingId ? 'events.cancel' : 'entry.close')"
             class="min-h-11 min-w-11 grid place-items-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X class="w-4 h-4" aria-hidden="true" />
@@ -479,9 +498,163 @@ function setMode(m: 'causal' | 'retrospective') {
             {{ t(editingId ? 'entry.editSave' : 'lab.add') }}
           </button>
         </div>
+        <p v-if="error" id="lab-form-error" role="alert" class="text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
       </form>
       </div>
-      <p v-if="error" id="lab-form-error" role="alert" class="text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
+
+      <!-- List -->
+      <template v-if="rows.length">
+        <!-- Mobile Card Stream View (< sm) -->
+        <div class="sm:hidden space-y-2.5">
+          <div
+            v-for="r in rows.slice(0, visibleCount)"
+            :key="r.lab.id"
+            class="p-3 rounded-xl border space-y-2"
+            :class="r.lab.excluded
+              ? 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/20 opacity-75'
+              : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40'"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 tabular-nums flex items-center gap-1.5 flex-wrap">
+                  <span>{{ formatTimeH(r.lab.timeH) }}</span>
+                  <span v-if="r.lab.assay" class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-xs font-semibold">{{ t(ASSAY_LABEL[r.lab.assay]) }}</span>
+                </div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">{{ r.sinceDose }}</div>
+              </div>
+              <div class="flex items-center gap-0.5 shrink-0">
+                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400 hover:bg-slate-200/60 dark:hover:bg-slate-700" :title="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" :aria-label="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" @click="emit('toggleExclude', r.lab.id)">
+                  <Eye v-if="r.lab.excluded" class="w-4 h-4" aria-hidden="true" />
+                  <EyeOff v-else class="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab, $event)">
+                  <Edit2 class="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" :title="t('events.delete')" :aria-label="t('events.delete')" @click="confirmDelete(r.lab.id)">
+                  <Trash2 class="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs tabular-nums">
+              <div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">{{ t('lab.measured') }}</div>
+                <div class="font-bold text-rose-600 dark:text-rose-400">{{ r.lab.concValue }} {{ r.lab.unit === 'pg/ml' ? 'pg/mL' : 'pmol/L' }}</div>
+                <div class="text-xs text-slate-400">≈ {{ formatE2(r.obs) }} {{ unitLabel }}</div>
+              </div>
+              <div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">{{ t('lab.predicted') }}</div>
+                <div class="font-semibold text-slate-700 dark:text-slate-200">{{ formatE2(r.raw) }}</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">{{ t('lab.diff') }} {{ r.diffStr }}</div>
+              </div>
+              <div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">{{ t('lab.adjusted') }}</div>
+                <template v-if="r.lab.excluded">
+                  <div class="font-semibold text-slate-500">{{ t('lab.excludedShort') }}</div>
+                </template>
+                <template v-else-if="isActive">
+                  <div class="font-semibold text-slate-700 dark:text-slate-200">{{ formatE2(r.cal) }}</div>
+                  <div v-if="r.ci" class="text-xs text-slate-400">{{ formatE2(r.ci[0], 0) }}–{{ formatE2(r.ci[1], 0) }}</div>
+                </template>
+                <template v-else>—</template>
+              </div>
+            </div>
+
+            <div v-if="r.biomarkerText" class="text-xs text-indigo-700 dark:text-indigo-300 tabular-nums">{{ r.biomarkerText }}</div>
+            <p v-if="r.lab.note" class="text-xs text-slate-600 dark:text-slate-300 break-words">{{ r.lab.note }}</p>
+            <div v-if="r.lab.excluded" class="text-xs text-slate-500 dark:text-slate-400">{{ t('lab.excludedHint') }}</div>
+            <div v-else-if="isActive && r.role && r.role !== 'fit'" class="text-xs" :class="r.role === 'baseline' ? 'text-sky-700 dark:text-sky-400' : 'text-amber-700 dark:text-amber-400'">
+              <b>{{ t(ROLE_LABEL[r.role]) }}</b><template v-if="ROLE_DESC[r.role]"> — {{ t(ROLE_DESC[r.role]!) }}</template>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop Table View (>= sm) -->
+        <div
+          class="hidden sm:block overflow-x-auto rounded-xl"
+        >
+          <table class="w-full text-left text-xs border-collapse" aria-labelledby="labs-table-heading">
+            <thead>
+              <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
+                <th scope="col" class="py-2.5 px-2">{{ t('lab.time') }}</th>
+                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.measured') }}</th>
+                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.predicted') }} ({{ unitLabel }})</th>
+                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.diff') }}</th>
+                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.adjusted') }} <span class="font-normal">(95% CI)</span></th>
+                <th scope="col" class="py-2.5 px-2 text-right">{{ t('events.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60 tabular-nums">
+              <tr
+                v-for="r in rows.slice(0, visibleCount)"
+                :key="r.lab.id"
+                :class="r.lab.excluded ? 'opacity-65 bg-slate-50/50 dark:bg-slate-800/20' : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/40'"
+              >
+                <td class="py-2 px-2 text-slate-700 dark:text-slate-200">
+                  <div class="whitespace-nowrap flex items-center gap-1.5">
+                    <span>{{ formatTimeH(r.lab.timeH) }}</span>
+                    <span v-if="r.lab.assay" class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-xs font-semibold">{{ t(ASSAY_LABEL[r.lab.assay]) }}</span>
+                  </div>
+                  <div class="text-xs text-slate-500 dark:text-slate-400">{{ r.sinceDose }}</div>
+                  <div v-if="r.biomarkerText" class="text-xs text-indigo-700 dark:text-indigo-300">{{ r.biomarkerText }}</div>
+                  <div v-if="r.lab.note" class="text-xs text-slate-500 dark:text-slate-400 break-words">{{ r.lab.note }}</div>
+                </td>
+                <td class="py-2 px-2 text-right font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                  {{ r.lab.concValue }} {{ r.lab.unit === 'pg/ml' ? 'pg/mL' : 'pmol/L' }}
+                  <span v-if="r.lab.unit !== 'pg/ml'" class="block text-xs font-normal text-slate-400">≈ {{ formatE2(r.obs) }} {{ unitLabel }}</span>
+                </td>
+                <td class="py-2 px-2 text-right text-slate-600 dark:text-slate-300">{{ formatE2(r.raw) }}</td>
+                <td class="py-2 px-2 text-right text-slate-500 dark:text-slate-400">{{ r.diffStr }}</td>
+                <td class="py-2 px-2 text-right text-slate-600 dark:text-slate-300">
+                  <template v-if="r.lab.excluded">
+                    <span class="text-slate-500 dark:text-slate-400">{{ t('lab.excludedShort') }}</span>
+                  </template>
+                  <template v-else-if="isActive">
+                    {{ formatE2(r.cal) }}
+                    <span v-if="r.ci" class="block text-xs text-slate-400 whitespace-nowrap">{{ formatE2(r.ci[0], 0) }}–{{ formatE2(r.ci[1], 0) }}</span>
+                    <span
+                      v-if="r.role && r.role !== 'fit'"
+                      class="block text-xs"
+                      :class="r.role === 'baseline' ? 'text-sky-700 dark:text-sky-400' : 'text-amber-700 dark:text-amber-400'"
+                      :title="ROLE_DESC[r.role] ? t(ROLE_DESC[r.role]!) : undefined"
+                    >{{ t(ROLE_LABEL[r.role]) }}</span>
+                  </template>
+                  <template v-else>—</template>
+                </td>
+                <td class="py-2 px-2 text-right whitespace-nowrap">
+                  <div class="flex items-center justify-end gap-1">
+                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800" :title="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" :aria-label="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" @click="emit('toggleExclude', r.lab.id)">
+                      <Eye v-if="r.lab.excluded" class="w-4 h-4" aria-hidden="true" />
+                      <EyeOff v-else class="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab, $event)">
+                      <Edit2 class="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" :title="t('events.delete')" :aria-label="t('events.delete')" @click="confirmDelete(r.lab.id)">
+                      <Trash2 class="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button
+          v-if="rows.length > visibleCount"
+          type="button"
+          @click="visibleCount += PAGE_SIZE"
+          class="w-full min-h-10 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+        >
+          <ChevronDown class="w-4 h-4" aria-hidden="true" /> {{ t('events.showMore', { n: Math.min(PAGE_SIZE, rows.length - visibleCount) }) }}
+        </button>
+      </template>
+      <p v-else class="text-xs text-slate-500 dark:text-slate-400 text-center py-4">{{ t('lab.empty') }}</p>
+
+      <BiomarkerTrendChart
+        v-if="labs.length >= 2"
+        :labs="labs"
+        :dark-mode="darkMode"
+      />
 
       <!-- Calibration settings -->
       <div class="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 sm:p-4 space-y-3">
@@ -500,9 +673,17 @@ function setMode(m: 'causal' | 'retrospective') {
           </span>
         </label>
 
-        <fieldset :disabled="!calibration.enabled" class="space-y-3 disabled:opacity-50 min-w-0">
+        <details class="disclosure-card">
+          <summary class="flex items-center justify-between gap-2 min-h-10 text-xs font-semibold text-slate-700 dark:text-slate-200 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500">
+            <span>{{ t('lab.advanced') }}</span>
+            <span class="flex items-center gap-1.5 font-normal text-slate-500 dark:text-slate-400">
+              {{ MODEL_META[calibration.model].label }}
+              <ChevronDown class="disclosure-chevron w-4 h-4 text-slate-400" aria-hidden="true" />
+            </span>
+          </summary>
+        <fieldset :disabled="!calibration.enabled" class="space-y-3 pt-2 disabled:opacity-50 min-w-0">
           <div>
-            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">{{ t('lab.model') }}</div>
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">{{ t('lab.model') }}</div>
             <div class="grid grid-cols-3 gap-1.5" role="radiogroup" :aria-label="t('lab.model')">
               <button
                 v-for="m in CALIBRATION_MODELS"
@@ -520,11 +701,11 @@ function setMode(m: 'causal' | 'retrospective') {
                 <span class="truncate">{{ MODEL_META[m].label }}</span>
               </button>
             </div>
-            <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{{ t(MODEL_META[calibration.model].desc) }}</p>
+            <p class="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{{ t(MODEL_META[calibration.model].desc) }}</p>
           </div>
 
           <div>
-            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">{{ t('lab.timeMode') }}</div>
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">{{ t('lab.timeMode') }}</div>
             <div class="flex flex-wrap gap-1.5" role="radiogroup" :aria-label="t('lab.timeMode')">
               <button
                 v-for="m in (['causal', 'retrospective'] as const)"
@@ -541,14 +722,14 @@ function setMode(m: 'causal' | 'retrospective') {
                 {{ m === 'causal' ? t('lab.causal') : t('lab.retrospective') }}
               </button>
             </div>
-            <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            <p class="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               {{ calibration.mode === 'causal' ? t('lab.causalHint') : t('lab.retrospectiveHint') }}
               {{ t('lab.baselineHint') }}
             </p>
           </div>
 
           <!-- Model summary -->
-          <div v-if="isActive && summary" class="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+          <div v-if="isActive && summary" class="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 space-y-1">
             <template v-if="summary.model === 'ekf'">
               <div class="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
                 <span>{{ t('lab.amplitude') }} <b>×{{ summary.thetaS.toFixed(2) }}</b></span>
@@ -576,150 +757,8 @@ function setMode(m: 'causal' | 'retrospective') {
             <div v-if="summary.baseline > 0" class="text-slate-500 dark:text-slate-400">{{ t('lab.baselineValue', { b: formatE2(summary.baseline) }) }} {{ unitLabel }}</div>
           </div>
         </fieldset>
+        </details>
       </div>
-
-      <!-- List -->
-      <template v-if="rows.length">
-        <!-- Mobile Card Stream View (< sm) -->
-        <div class="sm:hidden space-y-2.5">
-          <div
-            v-for="r in rows"
-            :key="r.lab.id"
-            class="p-3 rounded-xl border space-y-2"
-            :class="r.lab.excluded
-              ? 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/20 opacity-75'
-              : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40'"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 tabular-nums flex items-center gap-1.5 flex-wrap">
-                  <span>{{ formatTimeH(r.lab.timeH) }}</span>
-                  <span v-if="r.lab.assay" class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-semibold">{{ t(ASSAY_LABEL[r.lab.assay]) }}</span>
-                </div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ r.sinceDose }}</div>
-              </div>
-              <div class="flex items-center gap-0.5 shrink-0">
-                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400 hover:bg-slate-200/60 dark:hover:bg-slate-700" :title="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" :aria-label="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" @click="emit('toggleExclude', r.lab.id)">
-                  <Eye v-if="r.lab.excluded" class="w-4 h-4" aria-hidden="true" />
-                  <EyeOff v-else class="w-4 h-4" aria-hidden="true" />
-                </button>
-                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-700" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab, $event)">
-                  <Edit2 class="w-4 h-4" aria-hidden="true" />
-                </button>
-                <button type="button" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" :title="t('events.delete')" :aria-label="t('events.delete')" @click="confirmDelete(r.lab.id)">
-                  <Trash2 class="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs tabular-nums">
-              <div>
-                <div class="text-[10px] text-slate-500 dark:text-slate-400">{{ t('lab.measured') }}</div>
-                <div class="font-bold text-rose-600 dark:text-rose-400">{{ r.lab.concValue }} {{ r.lab.unit === 'pg/ml' ? 'pg/mL' : 'pmol/L' }}</div>
-                <div class="text-[10px] text-slate-400">≈ {{ formatE2(r.obs) }} {{ unitLabel }}</div>
-              </div>
-              <div>
-                <div class="text-[10px] text-slate-500 dark:text-slate-400">{{ t('lab.predicted') }}</div>
-                <div class="font-semibold text-slate-700 dark:text-slate-200">{{ formatE2(r.raw) }}</div>
-                <div class="text-[10px] text-slate-500 dark:text-slate-400">{{ t('lab.diff') }} {{ r.diffStr }}</div>
-              </div>
-              <div>
-                <div class="text-[10px] text-slate-500 dark:text-slate-400">{{ t('lab.adjusted') }}</div>
-                <template v-if="r.lab.excluded">
-                  <div class="font-semibold text-slate-500">{{ t('lab.excludedShort') }}</div>
-                </template>
-                <template v-else-if="isActive">
-                  <div class="font-semibold text-slate-700 dark:text-slate-200">{{ formatE2(r.cal) }}</div>
-                  <div v-if="r.ci" class="text-[10px] text-slate-400">{{ formatE2(r.ci[0], 0) }}–{{ formatE2(r.ci[1], 0) }}</div>
-                </template>
-                <template v-else>—</template>
-              </div>
-            </div>
-
-            <div v-if="r.biomarkerText" class="text-[11px] text-indigo-700 dark:text-indigo-300 tabular-nums">{{ r.biomarkerText }}</div>
-            <p v-if="r.lab.note" class="text-[11px] text-slate-600 dark:text-slate-300 break-words">{{ r.lab.note }}</p>
-            <div v-if="r.lab.excluded" class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('lab.excludedHint') }}</div>
-            <div v-else-if="isActive && r.role && r.role !== 'fit'" class="text-[11px]" :class="r.role === 'baseline' ? 'text-sky-700 dark:text-sky-400' : 'text-amber-700 dark:text-amber-400'">
-              <b>{{ t(ROLE_LABEL[r.role]) }}</b><template v-if="ROLE_DESC[r.role]"> — {{ t(ROLE_DESC[r.role]!) }}</template>
-            </div>
-          </div>
-        </div>
-
-        <!-- Desktop Table View (>= sm) -->
-        <div
-          class="hidden sm:block overflow-auto max-h-[65vh] rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
-          tabindex="0"
-          role="region"
-          aria-labelledby="labs-table-heading"
-        >
-          <table class="w-full text-left text-xs border-collapse">
-            <thead class="sticky top-0 z-10 bg-white dark:bg-slate-900">
-              <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
-                <th scope="col" class="py-2.5 px-2">{{ t('lab.time') }}</th>
-                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.measured') }}</th>
-                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.predicted') }} ({{ unitLabel }})</th>
-                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.diff') }}</th>
-                <th scope="col" class="py-2.5 px-2 text-right">{{ t('lab.adjusted') }} <span class="font-normal">(95% CI)</span></th>
-                <th scope="col" class="py-2.5 px-2 text-right">{{ t('events.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60 tabular-nums">
-              <tr
-                v-for="r in rows"
-                :key="r.lab.id"
-                :class="r.lab.excluded ? 'opacity-65 bg-slate-50/50 dark:bg-slate-800/20' : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/40'"
-              >
-                <td class="py-2 px-2 text-slate-700 dark:text-slate-200">
-                  <div class="whitespace-nowrap flex items-center gap-1.5">
-                    <span>{{ formatTimeH(r.lab.timeH) }}</span>
-                    <span v-if="r.lab.assay" class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-[10px] font-semibold">{{ t(ASSAY_LABEL[r.lab.assay]) }}</span>
-                  </div>
-                  <div class="text-[10px] text-slate-500 dark:text-slate-400">{{ r.sinceDose }}</div>
-                  <div v-if="r.biomarkerText" class="text-[10px] text-indigo-700 dark:text-indigo-300">{{ r.biomarkerText }}</div>
-                  <div v-if="r.lab.note" class="text-[10px] text-slate-500 dark:text-slate-400 break-words">{{ r.lab.note }}</div>
-                </td>
-                <td class="py-2 px-2 text-right font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
-                  {{ r.lab.concValue }} {{ r.lab.unit === 'pg/ml' ? 'pg/mL' : 'pmol/L' }}
-                  <span v-if="r.lab.unit !== 'pg/ml'" class="block text-[10px] font-normal text-slate-400">≈ {{ formatE2(r.obs) }} {{ unitLabel }}</span>
-                </td>
-                <td class="py-2 px-2 text-right text-slate-600 dark:text-slate-300">{{ formatE2(r.raw) }}</td>
-                <td class="py-2 px-2 text-right text-slate-500 dark:text-slate-400">{{ r.diffStr }}</td>
-                <td class="py-2 px-2 text-right text-slate-600 dark:text-slate-300">
-                  <template v-if="r.lab.excluded">
-                    <span class="text-slate-500 dark:text-slate-400">{{ t('lab.excludedShort') }}</span>
-                  </template>
-                  <template v-else-if="isActive">
-                    {{ formatE2(r.cal) }}
-                    <span v-if="r.ci" class="block text-[10px] text-slate-400 whitespace-nowrap">{{ formatE2(r.ci[0], 0) }}–{{ formatE2(r.ci[1], 0) }}</span>
-                    <span
-                      v-if="r.role && r.role !== 'fit'"
-                      class="block text-[10px]"
-                      :class="r.role === 'baseline' ? 'text-sky-700 dark:text-sky-400' : 'text-amber-700 dark:text-amber-400'"
-                      :title="ROLE_DESC[r.role] ? t(ROLE_DESC[r.role]!) : undefined"
-                    >{{ t(ROLE_LABEL[r.role]) }}</span>
-                  </template>
-                  <template v-else>—</template>
-                </td>
-                <td class="py-2 px-2 text-right whitespace-nowrap">
-                  <div class="flex items-center justify-end gap-1">
-                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800" :title="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" :aria-label="t(r.lab.excluded ? 'lab.include' : 'lab.exclude')" @click="emit('toggleExclude', r.lab.id)">
-                      <Eye v-if="r.lab.excluded" class="w-4 h-4" aria-hidden="true" />
-                      <EyeOff v-else class="w-4 h-4" aria-hidden="true" />
-                    </button>
-                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800" :title="t('events.edit')" :aria-label="t('events.edit')" @click="startEdit(r.lab, $event)">
-                      <Edit2 class="w-4 h-4" aria-hidden="true" />
-                    </button>
-                    <button type="button" class="w-8 h-8 grid place-items-center rounded-lg text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" :title="t('events.delete')" :aria-label="t('events.delete')" @click="confirmDelete(r.lab.id)">
-                      <Trash2 class="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </template>
-      <p v-else class="text-xs text-slate-500 dark:text-slate-400 text-center py-4">{{ t('lab.empty') }}</p>
     </div>
   </section>
 </template>

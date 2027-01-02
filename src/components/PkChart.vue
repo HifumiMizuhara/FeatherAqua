@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, type Ref } from 'vue';
 import * as echarts from 'echarts/core';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
@@ -231,25 +231,35 @@ const DISPLAY_TOGGLES = [
 
 const activeTargetRange = computed(() => {
   if (targetRangeMode.value === '100-200') {
-    return { min: 100, max: 200, label: t('chart.standardRange') };
+    return { min: 100, max: 200 };
   } else if (targetRangeMode.value === '50-150') {
-    return { min: 50, max: 150, label: t('chart.conservativeRange') };
+    return { min: 50, max: 150 };
   } else if (targetRangeMode.value === '200-300') {
-    return { min: 200, max: 300, label: t('chart.monoRange') };
+    return { min: 200, max: 300 };
   } else {
     const rawMin = Math.max(0, Number(customMin.value) || 0);
     const rawMax = Math.max(0, Number(customMax.value) || 300);
     const min = Math.min(rawMin, rawMax);
     const max = Math.max(rawMin, rawMax);
-    return { min, max, label: t('chart.customRange', { min, max }) };
+    return { min, max };
   }
 });
 
 // Shared clock & display unit
 const nowTimestamp = useNow();
-const { e2Unit, unitLabel, scaleFactor, fromPgMl } = useE2Unit();
+const { e2Unit, unitLabel, scaleFactor, fromPgMl, toPgMl } = useE2Unit();
 const uVal = (pgMl: number) => Math.round(fromPgMl(pgMl) * 10) / 10;
 const uFmt = (pgMl: number, d?: number) => fromPgMl(pgMl).toFixed(d ?? (e2Unit.value === 'pmol/l' ? 0 : 1));
+
+const rangeText = (min: number, max: number) => `${uFmt(min, 0)} ~ ${uFmt(max, 0)} ${unitLabel.value}`;
+
+// The custom range is stored in pg/mL and edited in the display unit.
+const inDisplayUnit = (pg: Ref<number>) => computed<number | ''>({
+  get: () => (pg.value === ('' as unknown) ? '' : Math.round(fromPgMl(pg.value) * 100) / 100),
+  set: (v) => { pg.value = (v === '' ? '' : toPgMl(v)) as number; },
+});
+const customMinInput = inDisplayUnit(customMin);
+const customMaxInput = inDisplayUnit(customMax);
 
 function getDataUrl(): string | null {
   if (!chartInstance) return null;
@@ -618,7 +628,6 @@ function updateChartOptions() {
   const markAreaData = showTargetRange.value
     ? [[
         {
-          name: t('chart.targetBand'),
           yAxis: Math.round(fromPgMl(activeTargetRange.value.min)),
           itemStyle: { color: isDark ? 'rgba(16, 185, 129, 0.09)' : 'rgba(16, 185, 129, 0.08)' },
         },
@@ -897,7 +906,7 @@ function updateChartOptions() {
           const id = String(item.seriesId ?? '');
           if (id.startsWith('__')) continue;
           const val = item.value[1];
-          const unit = id === 'cpa' ? 'ng/mL' : id === 'dcdt' ? `${ul}·h` : ul;
+          const unit = id === 'cpa' ? 'ng/mL' : id === 'dcdt' ? `${ul}/h` : ul;
           html += `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;padding:1px 0;">
               <span style="display:flex;align-items:center;gap:6px;">
@@ -923,7 +932,7 @@ function updateChartOptions() {
               <span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#06b6d4;"></span>
               <span>${t('chart.rateLabel')}</span>
             </span>
-            <span style="font-weight:700;font-family:monospace;">${dcdtSign}${dcdtVal.toFixed(1)} ${ul}·h ${dcdtTrend}</span>
+            <span style="font-weight:700;font-family:monospace;">${dcdtSign}${dcdtVal.toFixed(1)} ${ul}/h ${dcdtTrend}</span>
           </div>
         `;
         return html;
@@ -961,6 +970,7 @@ function updateChartOptions() {
         hideOverlap: true,
         formatter: (val: number) => {
           const d = new Date(val);
+          if (isMobile && d.getHours() === 0 && d.getMinutes() === 0) return `${d.getMonth() + 1}/${d.getDate()}`;
           const hh = d.getHours().toString().padStart(2, '0');
           const mm = d.getMinutes().toString().padStart(2, '0');
           const m = (d.getMonth() + 1).toString().padStart(2, '0');
@@ -1173,7 +1183,7 @@ onUnmounted(() => {
       <button
         type="button"
         @click="openSettings"
-        class="flex flex-wrap items-center gap-1.5 text-[11px] text-left rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+        class="flex flex-wrap items-center gap-1.5 text-xs text-left rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
         :aria-label="t('nav.chart')"
       >
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
@@ -1251,19 +1261,19 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-pink-100/60 dark:border-pink-900/30 flex-wrap">
+      <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-pink-100/60 dark:border-pink-900/30 flex-wrap">
         <span v-if="futurePlanning.peakFound" class="mr-1">
           {{ t('chart.peak') }} <strong class="text-emerald-600 dark:text-emerald-400 font-bold">{{ uFmt(futurePlanning.peakFutureE2, 0) }} {{ unitLabel }}</strong>
         </span>
         <span>{{ t('chart.trough') }}</span>
         <span class="font-bold text-slate-800 dark:text-slate-200">{{ uFmt(futurePlanning.minFutureE2) }} {{ unitLabel }}</span>
-        <span class="text-[10px] text-slate-400">({{ futurePlanning.minFutureFormatted }})</span>
+        <span class="text-xs text-slate-400">({{ futurePlanning.minFutureFormatted }})</span>
       </div>
     </div>
 
     <!-- Active Window Stats Bar -->
     <div v-if="windowStats" class="space-y-1.5">
-      <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-0.5">
+      <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-0.5">
         <span>{{ t('chart.statsScope') }}</span>
       </div>
       <div
@@ -1273,33 +1283,33 @@ onUnmounted(() => {
         <div>
           <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.e2Average') }}</div>
           <div class="text-sm sm:text-base font-bold text-pink-600 dark:text-pink-400 mt-0.5 tabular-nums">
-            {{ uFmt(windowStats.e2Avg) }} <span class="text-[11px] font-normal text-slate-500">{{ unitLabel }}</span>
+            {{ uFmt(windowStats.e2Avg) }} <span class="text-xs font-normal text-slate-500">{{ unitLabel }}</span>
           </div>
         </div>
         <div>
           <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.e2Extremes') }}</div>
           <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums">
-            {{ uFmt(windowStats.e2Max, 0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ uFmt(windowStats.e2Min, 0) }} <span class="text-[11px] font-normal text-slate-500">{{ unitLabel }}</span>
+            {{ uFmt(windowStats.e2Max, 0) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ uFmt(windowStats.e2Min, 0) }} <span class="text-xs font-normal text-slate-500">{{ unitLabel }}</span>
           </div>
         </div>
         <template v-if="hasCpaEvents">
           <div>
             <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.cpaAverage') }}</div>
             <div class="text-sm sm:text-base font-bold text-indigo-600 dark:text-indigo-400 mt-0.5 tabular-nums">
-              {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
+              {{ windowStats.cpaAvg.toFixed(1) }} <span class="text-xs font-normal text-slate-500">ng/mL</span>
             </div>
           </div>
           <div>
             <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.cpaExtremes') }}</div>
             <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-0.5 tabular-nums">
-              {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-[11px] font-normal text-slate-500">ng/mL</span>
+              {{ windowStats.cpaMax.toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ windowStats.cpaMin.toFixed(1) }} <span class="text-xs font-normal text-slate-500">ng/mL</span>
             </div>
           </div>
         </template>
         <div :class="hasCpaEvents ? 'col-span-2 sm:col-span-1' : ''">
           <div class="text-slate-500 dark:text-slate-400 font-medium">{{ t('chart.rateExtremes') }}</div>
           <div class="text-sm sm:text-base font-bold text-cyan-600 dark:text-cyan-400 mt-0.5 truncate tabular-nums">
-            {{ windowStats.dcdtMax > 0 ? '+' : '' }}{{ (windowStats.dcdtMax * scaleFactor).toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ (windowStats.dcdtMin * scaleFactor).toFixed(1) }} <span class="text-[10px] font-normal text-slate-500">/h</span>
+            {{ windowStats.dcdtMax > 0 ? '+' : '' }}{{ (windowStats.dcdtMax * scaleFactor).toFixed(1) }} <span class="text-xs text-slate-400 font-normal">/</span> {{ (windowStats.dcdtMin * scaleFactor).toFixed(1) }} <span class="text-xs font-normal text-slate-500">/h</span>
           </div>
         </div>
       </div>
@@ -1382,7 +1392,7 @@ onUnmounted(() => {
             <label class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 cursor-pointer">
               <div>
                 <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{{ t('chart.enableTarget') }}</div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('chart.bandHint') }}</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">{{ t('chart.bandHint') }}</div>
               </div>
               <span class="relative inline-flex items-center shrink-0">
                 <input type="checkbox" v-model="showTargetRange" class="sr-only peer" />
@@ -1394,9 +1404,9 @@ onUnmounted(() => {
               <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">{{ t('chart.presets') }}</span>
               <label
                 v-for="preset in ([
-                  { v: '100-200', title: '100 ~ 200 pg/mL', hint: 'chart.standardHint' },
-                  { v: '50-150', title: '50 ~ 150 pg/mL', hint: 'chart.conservativeHint' },
-                  { v: '200-300', title: '200 ~ 300 pg/mL', hint: 'chart.monoHint' },
+                  { v: '100-200', title: rangeText(100, 200), hint: 'chart.standardHint' },
+                  { v: '50-150', title: rangeText(50, 150), hint: 'chart.conservativeHint' },
+                  { v: '200-300', title: rangeText(200, 300), hint: 'chart.monoHint' },
                   { v: 'custom', title: t('chart.custom'), hint: 'chart.customHint' },
                 ] as const)"
                 :key="preset.v"
@@ -1408,7 +1418,7 @@ onUnmounted(() => {
                 <input type="radio" :value="preset.v" v-model="targetRangeMode" class="accent-emerald-600 w-4 h-4 shrink-0" />
                 <div>
                   <div class="text-xs font-bold">{{ preset.title }}</div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t(preset.hint) }}</div>
+                  <div class="text-xs text-slate-500 dark:text-slate-400">{{ t(preset.hint) }}</div>
                 </div>
               </label>
             </div>
@@ -1416,34 +1426,36 @@ onUnmounted(() => {
             <div v-if="targetRangeMode === 'custom'" class="space-y-1.5">
               <div class="p-3 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-100 dark:border-slate-700 flex items-center gap-3">
                 <label class="flex-1">
-                  <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">{{ t('chart.min') }}</span>
+                  <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 block mb-1">{{ t('chart.min') }}</span>
                   <div class="relative">
                     <input
                       type="number"
                       min="0"
+                      step="any"
                       inputmode="decimal"
-                      v-model.number="customMin"
-                      class="w-full min-h-10 pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
+                      v-model.number="customMinInput"
+                      class="w-full min-h-10 pl-2.5 pr-14 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
                     />
-                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none">pg/mL</span>
+                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">{{ unitLabel }}</span>
                   </div>
                 </label>
                 <span class="text-slate-400 pt-5" aria-hidden="true">~</span>
                 <label class="flex-1">
-                  <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">{{ t('chart.max') }}</span>
+                  <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 block mb-1">{{ t('chart.max') }}</span>
                   <div class="relative">
                     <input
                       type="number"
                       min="0"
+                      step="any"
                       inputmode="decimal"
-                      v-model.number="customMax"
-                      class="w-full min-h-10 pl-2.5 pr-12 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
+                      v-model.number="customMaxInput"
+                      class="w-full min-h-10 pl-2.5 pr-14 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs font-bold"
                     />
-                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none">pg/mL</span>
+                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">{{ unitLabel }}</span>
                   </div>
                 </label>
               </div>
-              <p v-if="(Number(customMin) || 0) >= (Number(customMax) || 0)" class="text-[11px] text-amber-700 dark:text-amber-400">
+              <p v-if="(Number(customMin) || 0) >= (Number(customMax) || 0)" class="text-xs text-amber-700 dark:text-amber-400">
                 {{ t('chart.orderHint') }}
               </p>
             </div>

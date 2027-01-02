@@ -188,6 +188,15 @@ assert.equal(merged.merged.events.length, 2);
 assert.equal(merged.merged.labResults?.length, 2);
 
 const sim = new PkSimulator([dose]);
+// A calibration step at a lab result is not a rate of change
+const stepEvents = [{ id: 'step', route: 'oral', ester: 'EV', timeH: 100, doseMG: 2, weightKG: 60, extras: {} }];
+const stepLabs = [{ id: 'a', timeH: 110, concValue: 400, unit: 'pg/ml' as const }];
+const plainSim = createSimulator(stepEvents as any);
+const stepSim = createSimulator(stepEvents as any, stepLabs);
+assert.ok(Math.abs(stepSim.concentrationAt(110) - stepSim.concentrationAt(110 - 1e-6)) > 5);
+const limit = Math.max(...[windowStats(plainSim, [], 90, 124)!].flatMap((x) => [x.dcdtMax, -x.dcdtMin]));
+for (const h of [110 - 1e-5, 110 - 0.003, 110, 110.003]) assert.ok(Math.abs(stepSim.dCdtAt(h)) < limit * 20, `rate at ${h}`);
+
 const stats = windowStats(sim, [], 90, 124)!;
 assert.deepEqual(stats, windowStats(sim, [], 0, 124));
 assert.equal(windowStats(sim, [], 0, 99), null);

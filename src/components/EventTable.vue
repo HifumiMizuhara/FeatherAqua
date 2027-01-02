@@ -16,8 +16,7 @@ import {
   Search,
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
   MoreHorizontal,
   X,
   CheckCircle2,
@@ -54,15 +53,14 @@ const filterRoute = ref<string>(props.initialRouteFilter || 'all');
 const filterCompound = ref<'all' | 'E2' | 'CPA'>('all');
 const searchQuery = ref<string>('');
 const sortOrder = ref<'desc' | 'asc'>('desc');
-const currentPage = ref<number>(1);
-const pageSize = 15;
+const PAGE_SIZE = 30;
+const visibleCount = ref(PAGE_SIZE);
 
 watch(
   () => props.initialRouteFilter,
   (v) => {
     if (v) {
       filterRoute.value = v;
-      currentPage.value = 1;
     }
   }
 );
@@ -77,7 +75,6 @@ function resetFilters() {
   filterRoute.value = 'all';
   filterCompound.value = 'all';
   searchQuery.value = '';
-  currentPage.value = 1;
 }
 
 function getPatchRemovalForEvent(ev: DoseEvent): DoseEvent | null {
@@ -211,28 +208,20 @@ const filteredEvents = computed(() => {
   return list;
 });
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredEvents.value.length / pageSize)));
-
-watch([searchQuery, filterRoute, filterCompound], () => {
-  currentPage.value = 1;
+watch([searchQuery, filterRoute, filterCompound, sortOrder], () => {
+  visibleCount.value = PAGE_SIZE;
 });
 
-watch(totalPages, (tp) => {
-  if (currentPage.value > tp) currentPage.value = tp;
-});
+const visibleEvents = computed(() => filteredEvents.value.slice(0, visibleCount.value));
+const remainingCount = computed(() => filteredEvents.value.length - visibleEvents.value.length);
 
-const paginatedEvents = computed(() => {
-  const start = (currentPage.value - 1) * pageSize;
-  return filteredEvents.value.slice(start, start + pageSize);
-});
-
-const pageRangeText = computed(() => {
-  const total = filteredEvents.value.length;
-  if (total === 0) return '';
-  const from = (currentPage.value - 1) * pageSize + 1;
-  const to = Math.min(total, currentPage.value * pageSize);
-  return t('events.range', { from, to, total });
-});
+async function showMore() {
+  const firstNew = filteredEvents.value[visibleCount.value];
+  visibleCount.value += PAGE_SIZE;
+  await nextTick();
+  // The button may be gone now: continue from the first added row.
+  document.getElementById(`event-action-trigger-${firstNew?.id}`)?.focus({ preventScroll: true });
+}
 
 function localDateKey(ms: number): string {
   const d = new Date(ms);
@@ -264,7 +253,7 @@ interface EventGroup {
 
 const groupedEvents = computed<EventGroup[]>(() => {
   const groups: EventGroup[] = [];
-  for (const ev of paginatedEvents.value) {
+  for (const ev of visibleEvents.value) {
     const key = formatTimeH(ev.timeH, 'yyyy-MM-dd HH:mm').slice(0, 10);
     const last = groups[groups.length - 1];
     if (last && last.dateKey === key) {
@@ -282,6 +271,18 @@ function toggleSort() {
 
 function routeColor(route: string): string {
   return ROUTE_LABELS[normalizeRoute(route)]?.color || '#94a3b8';
+}
+
+// Mouse/touch shortcut; keyboard and screen reader users have Edit in the row menu.
+let menuOpenOnPress = false;
+function onRowPointerDown() {
+  menuOpenOnPress = isMenuOpen();
+}
+function onRowClick(e: MouseEvent, ev: DoseEvent) {
+  const dismissedMenu = menuOpenOnPress;
+  menuOpenOnPress = false;
+  if (dismissedMenu || (e.target as Element).closest('button') || window.getSelection()?.toString()) return;
+  emit('edit', ev);
 }
 
 // ---- Shared row action popover menu (Top-Layer + CSS Anchor Positioning) ----
@@ -509,7 +510,7 @@ function onWindowResizeOrScroll() {
   }
 }
 
-watch([currentPage, filterRoute, filterCompound, searchQuery, sortOrder], () => {
+watch([filterRoute, filterCompound, searchQuery, sortOrder], () => {
   closeActionMenu(false);
 });
 
@@ -622,14 +623,11 @@ onUnmounted(() => {
     <!-- Single semantic responsive table (adapts via @container query) -->
     <div
       v-else
-      class="dose-table-region focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-pink-500"
-      tabindex="0"
-      role="region"
-      aria-labelledby="events-table-heading"
+      class="dose-table-region"
     >
-      <table class="dose-table text-left text-xs">
+      <table class="dose-table text-left text-xs" aria-labelledby="events-table-heading">
         <thead>
-          <tr class="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
+          <tr class="text-xs font-semibold tracking-wide text-slate-500 dark:text-slate-400">
             <th scope="col" class="py-2.5 pl-5 pr-3 w-28">{{ t('events.time') }}</th>
             <th scope="col" class="py-2.5 px-3">{{ t('events.compound') }} / {{ t('events.route') }}</th>
             <th scope="col" class="py-2.5 px-3">{{ t('events.dose') }}</th>
@@ -643,11 +641,11 @@ onUnmounted(() => {
         <tbody v-for="group in groupedEvents" :key="group.dateKey">
           <tr class="dose-date-row">
             <td colspan="5" class="py-1.5 px-4 sm:px-5">
-              <div class="flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+              <div class="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
                 <span>{{ group.label.main }}</span>
                 <span
                   v-if="group.label.rel"
-                  class="text-[10px] font-medium px-1.5 py-px rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  class="text-xs font-medium px-1.5 py-px rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                 >{{ group.label.rel }}</span>
               </div>
             </td>
@@ -656,7 +654,9 @@ onUnmounted(() => {
           <tr
             v-for="ev in group.items"
             :key="ev.id"
-            class="dose-data-row group transition-colors"
+            @pointerdown="onRowPointerDown"
+            @click="onRowClick($event, ev)"
+            class="dose-data-row group cursor-pointer transition-colors"
             :class="ev.timeH > nowH
               ? 'bg-indigo-50/30 dark:bg-indigo-950/15 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30'
               : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'"
@@ -669,11 +669,11 @@ onUnmounted(() => {
                 </span>
                 <span
                   v-if="ev.timeH > nowH"
-                  class="text-[10px] font-semibold text-indigo-600 dark:text-indigo-300 leading-none"
+                  class="text-xs font-semibold text-indigo-600 dark:text-indigo-300 leading-none"
                 >{{ t('entry.pending') }}</span>
                 <span
                   v-else-if="isActivePatch(ev)"
-                  class="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300 leading-none"
+                  class="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 dark:text-cyan-300 leading-none"
                 >
                   <span class="w-1.5 h-1.5 rounded-full bg-cyan-500" aria-hidden="true"></span>
                   {{ t('entry.patchApply') }}
@@ -701,7 +701,7 @@ onUnmounted(() => {
                 </span>
                 <span
                   v-if="ESTER_LABELS[ev.ester]?.name && ESTER_LABELS[ev.ester]?.name !== ev.ester"
-                  class="hidden lg:inline text-[11px] text-slate-400 dark:text-slate-500"
+                  class="hidden lg:inline text-xs text-slate-400 dark:text-slate-500"
                 >{{ ESTER_LABELS[ev.ester]?.name }}</span>
               </div>
             </td>
@@ -712,15 +712,15 @@ onUnmounted(() => {
                 <span class="only-table font-semibold text-slate-800 dark:text-slate-100 tabular-nums">
                   {{ getPrimaryDoseText(ev) }}
                 </span>
-                <span class="only-stacked text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="only-stacked text-xs text-slate-500 dark:text-slate-400">
                   {{ ROUTE_LABELS[normalizeRoute(ev.route)]?.label || ev.route }}
                 </span>
                 <span
                   v-if="getSecondaryDetailText(ev)"
-                  class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums"
+                  class="text-xs text-slate-500 dark:text-slate-400 tabular-nums"
                 >{{ getSecondaryDetailText(ev) }}</span>
               </div>
-              <p v-if="ev.extras?.note" class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug">
+              <p v-if="ev.extras?.note" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 break-words leading-snug">
                 {{ ev.extras.note }}
               </p>
             </td>
@@ -752,35 +752,18 @@ onUnmounted(() => {
       </table>
     </div>
 
-    <!-- Pagination footer -->
     <div
-      v-if="totalPages > 1"
-      class="flex items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400"
+      v-if="remainingCount > 0"
+      class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400"
     >
-      <span class="tabular-nums">{{ pageRangeText }}</span>
-      <div class="flex items-center gap-1">
-        <button
-          type="button"
-          :disabled="currentPage <= 1"
-          @click="currentPage--"
-          :aria-label="t('events.previous')"
-          class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
-        >
-          <ChevronLeft class="w-4 h-4" aria-hidden="true" />
-        </button>
-        <span class="px-2 tabular-nums font-medium text-slate-700 dark:text-slate-300">
-          {{ currentPage }} / {{ totalPages }}
-        </span>
-        <button
-          type="button"
-          :disabled="currentPage >= totalPages"
-          @click="currentPage++"
-          :aria-label="t('events.next')"
-          class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
-        >
-          <ChevronRight class="w-4 h-4" aria-hidden="true" />
-        </button>
-      </div>
+      <span class="tabular-nums">{{ t('events.range', { from: 1, to: visibleEvents.length, total: filteredEvents.length }) }}</span>
+      <button
+        type="button"
+        @click="showMore"
+        class="inline-flex items-center gap-1 min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-pink-500"
+      >
+        <ChevronDown class="w-4 h-4" aria-hidden="true" /> {{ t('events.showMore', { n: Math.min(PAGE_SIZE, remainingCount) }) }}
+      </button>
     </div>
 
     <!-- Shared row action popover menu -->

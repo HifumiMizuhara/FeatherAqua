@@ -216,7 +216,7 @@ const INTERVAL_PRESETS = [12, 24, 48, 72, 84, 120, 168] as const;
 
             <div class="grid sm:grid-cols-2 gap-2">
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('routine.intervalLabel') }}</span>
+                <span class="block text-xs font-semibold text-slate-500 mb-0.5">{{ t('routine.intervalLabel') }}</span>
                 <input v-model.number="intervalHours" type="number" min="1" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               </label>
               <div class="col-span-full flex flex-wrap gap-1 sm:order-last">
@@ -225,11 +225,11 @@ const INTERVAL_PRESETS = [12, 24, 48, 72, 84, 120, 168] as const;
                   :key="h"
                   type="button"
                   @click="intervalHours = h"
-                  class="px-2.5 min-h-8 rounded-lg border border-slate-300 dark:border-slate-600 text-[11px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+                  class="px-2.5 min-h-8 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
                 >{{ t('routine.hours', { h }) }}</button>
               </div>
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('routine.startLabel') }}</span>
+                <span class="block text-xs font-semibold text-slate-500 mb-0.5">{{ t('routine.startLabel') }}</span>
                 <input v-model="startStr" type="datetime-local" required class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               </label>
             </div>
@@ -250,7 +250,7 @@ const INTERVAL_PRESETS = [12, 24, 48, 72, 84, 120, 168] as const;
                 <div class="font-bold text-slate-800 dark:text-slate-100 truncate transition-opacity" :class="{ 'opacity-50': !r.enabled }">
                   {{ r.label || r.entries.map(describe).join(' + ') }}
                 </div>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                <div class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   {{ r.entries.map(describe).join(' + ') }} · {{ t('routine.everyHours', { h: r.intervalHours }) }} · {{ formatTimeH(r.startTimeH, 'MM-dd HH:mm') }}
                 </div>
               </div>

@@ -136,15 +136,15 @@ async function remove(id: string) {
             <ChoiceGroup v-model="defaultSite" :label="t('entry.site')" :options="[0, 1, 2]" :display="i => t(sites[i])" />
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">mg / {{ unitLabel || t('calc.unitName') }}</span>
+                <span class="block text-xs font-semibold text-slate-500 mb-0.5">mg / {{ unitLabel || t('calc.unitName') }}</span>
                 <input v-model.number="mgPerUnit" type="number" min="0.01" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </label>
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('calc.unitName') }}</span>
+                <span class="block text-xs font-semibold text-slate-500 mb-0.5">{{ t('calc.unitName') }}</span>
                 <input v-model="unitLabel" type="text" pattern=".*\S.*" required class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </label>
               <label>
-                <span class="block text-[10px] font-semibold text-slate-500 mb-0.5">{{ t('events.area') }}</span>
+                <span class="block text-xs font-semibold text-slate-500 mb-0.5">{{ t('events.area') }}</span>
                 <input v-model.number="defaultAreaCm2" type="number" min="10" step="any" required inputmode="decimal" class="w-full min-h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base sm:text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               </label>
             </div>
@@ -159,11 +159,11 @@ async function remove(id: string) {
           </form>
 
           <div v-if="products.length" class="space-y-1.5">
-            <h2 class="text-[11px] font-bold text-slate-500">{{ t('calc.customProducts') }}</h2>
+            <h2 class="text-xs font-bold text-slate-500">{{ t('calc.customProducts') }}</h2>
             <div v-for="p in products" :key="p.id" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
               <div>
                 <div class="font-bold">{{ p.name }}</div>
-                <div class="text-[11px] text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ t(sites[p.defaultSite ?? 0]) }} · {{ p.defaultAreaCm2 ?? 750 }} cm²</div>
+                <div class="text-xs text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ t(sites[p.defaultSite ?? 0]) }} · {{ p.defaultAreaCm2 ?? 750 }} cm²</div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <button type="button" :aria-label="t('events.edit')" :title="t('events.edit')" @click="startEdit(p)" class="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500">
@@ -177,10 +177,10 @@ async function remove(id: string) {
           </div>
 
           <div class="space-y-1.5">
-            <h2 class="text-[11px] font-bold text-slate-500">{{ t('calc.builtinProducts') }}</h2>
+            <h2 class="text-xs font-bold text-slate-500">{{ t('calc.builtinProducts') }}</h2>
             <div v-for="p in BUILTIN_GEL_PRODUCTS" :key="p.id" class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
               <div class="font-semibold">{{ p.name }}</div>
-              <div class="text-[11px] text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ t(sites[p.defaultSite ?? 0]) }} · {{ p.defaultAreaCm2 }} cm²</div>
+              <div class="text-xs text-slate-500 tabular-nums">{{ p.mgPerUnit }} mg / {{ p.unitLabel }} · {{ t(sites[p.defaultSite ?? 0]) }} · {{ p.defaultAreaCm2 }} cm²</div>
             </div>
           </div>
         </div>

@@ -93,15 +93,15 @@ function formatDur(hours: number): string {
           <div class="min-w-0">
             <div class="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
               <span>{{ item.label }}</span>
-              <span v-if="item.patch.extras?.note" class="font-normal text-[11px] text-slate-500 dark:text-slate-400 truncate">{{ item.patch.extras.note }}</span>
+              <span v-if="item.patch.extras?.note" class="font-normal text-xs text-slate-500 dark:text-slate-400 truncate">{{ item.patch.extras.note }}</span>
             </div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            <div class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               {{ t('patch.appliedAt', { time: formatTimeH(item.patch.timeH, 'MM-dd HH:mm') }) }} ·
               {{ t('patch.planned', { h: item.wearH }) }}
             </div>
           </div>
           <span
-            class="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0 tabular-nums"
+            class="inline-flex items-center gap-1.5 text-xs font-bold px-2 py-0.5 rounded-lg shrink-0 tabular-nums"
             :class="item.isOverdue
               ? 'bg-red-100 text-red-700 dark:bg-red-900/60 dark:text-red-200'
               : item.isDueSoon
@@ -133,7 +133,7 @@ function formatDur(hours: number): string {
               :style="{ width: `${item.pct}%` }"
             ></div>
           </div>
-          <div class="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+          <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             <span>{{ formatDur(item.elapsedH) }} / {{ item.wearH }}h ({{ item.pct }}%)</span>
             <span>{{ t('patch.dueAt', { time: item.dueTimeStr }) }}</span>
           </div>

@@ -94,12 +94,12 @@ const currentItems = computed<{ label: string; key: string; items: Entry[]; acti
           @click="mode = 'presets'; managing = false"
         >{{ t('entry.more') }}</button>
       </div>
-      <span v-else class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{{ t('entry.more') }}</span>
+      <span v-else class="text-xs font-semibold text-slate-500 dark:text-slate-400">{{ t('entry.more') }}</span>
 
       <button
         v-if="mode === 'favorites' && favorites.length"
         type="button"
-        class="text-[11px] font-medium text-slate-500 hover:text-pink-600 dark:text-slate-400 dark:hover:text-pink-400 rounded px-1 min-h-7 transition-colors"
+        class="text-xs font-medium text-slate-500 hover:text-pink-600 dark:text-slate-400 dark:hover:text-pink-400 rounded px-1 min-h-7 transition-colors"
         @click="managing = !managing"
       >{{ t(managing ? 'nav.done' : 'entry.manage') }}</button>
     </div>

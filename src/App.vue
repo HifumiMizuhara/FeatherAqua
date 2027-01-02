@@ -69,16 +69,19 @@ const scheduleKey = computed(() => {
   const untilH = nowH + Math.max(chartTarget.value.forecastHours, chartTarget.value.chartHours);
   return JSON.stringify(upcomingSlots(routines.value, hrtPackage.value.events, nowH, untilH));
 });
-const scheduleSimulator = computed(() => {
+const scheduledEvents = computed<DoseEvent[]>(() => {
   const slots = JSON.parse(scheduleKey.value) as ReturnType<typeof upcomingSlots>;
-  if (!slots.length) return null;
   const events = hrtPackage.value.events;
   const weight = events[events.length - 1]?.weightKG ?? 60;
-  const planned = slots.flatMap(({ routineId, timeH }) =>
+  return slots.flatMap(({ routineId, timeH }) =>
     (routines.value.find((r) => r.id === routineId)?.entries ?? []).map((e) => makeEvent(e, timeH, weight))
   );
-  return createSimulator([...events, ...planned], labs.value, calibration.value);
 });
+const scheduleSimulator = computed(() =>
+  scheduledEvents.value.length
+    ? createSimulator([...hrtPackage.value.events, ...scheduledEvents.value], labs.value, calibration.value)
+    : null
+);
 
 const showBackupBanner = computed(() => {
   const total = hrtPackage.value.events.length + labs.value.length;
@@ -676,7 +679,7 @@ const calibrationLabel = computed(() =>
       <p
         role="status"
         aria-live="polite"
-        class="fixed top-16 right-4 z-20 pointer-events-none px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 shadow-sm text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-all duration-200"
+        class="fixed top-16 right-4 z-20 pointer-events-none px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-medium text-slate-600 dark:text-slate-300 transition-all duration-200"
         :class="showSavedFlash && status === 'saved' ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'"
       >{{ showSavedFlash && status === 'saved' ? t('misc.saved') : '' }}</p>
 
@@ -718,6 +721,7 @@ const calibrationLabel = computed(() =>
         <WhatIfPanel
           v-if="hrtPackage.events.length > 0"
           :events="hrtPackage.events"
+          :scheduled-events="scheduledEvents"
           :labs="labs"
           :calibration="calibration"
           :target-min-pg="chartTarget.min"

@@ -184,7 +184,7 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
         @submit.prevent="submit"
       >
         <div class="grid gap-3 sm:grid-cols-[14rem_1fr] items-end">
-          <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+          <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
             {{ t('symptom.time') }}
             <input
               v-model="dateStr"
@@ -194,7 +194,7 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
             />
           </label>
           <fieldset class="min-w-0">
-            <legend class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">{{ t('symptom.mood') }}</legend>
+            <legend class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">{{ t('symptom.mood') }}</legend>
             <div class="flex items-center gap-1 bg-slate-200/60 dark:bg-slate-900/70 p-1 rounded-xl">
               <label
                 v-for="m in [1, 2, 3, 4, 5]"
@@ -275,14 +275,14 @@ const MOOD_EMOJI = ['', '😣', '😕', '😐', '🙂', '😄'];
             <div class="flex items-center gap-2 flex-wrap tabular-nums">
               <span class="text-base leading-none" aria-hidden="true">{{ MOOD_EMOJI[item.log.mood] }}</span>
               <span class="font-semibold text-slate-700 dark:text-slate-200">{{ formatTimeH(item.log.timeH) }}</span>
-              <span class="text-[11px] text-slate-500 dark:text-slate-400">E2 ≈ {{ formatE2(item.e2) }} {{ unitLabel }}</span>
-              <span v-if="item.cpa > 0.1" class="text-[11px] text-slate-500 dark:text-slate-400">CPA ≈ {{ item.cpa.toFixed(1) }}</span>
+              <span class="text-xs text-slate-500 dark:text-slate-400">E2 ≈ {{ formatE2(item.e2) }} {{ unitLabel }}</span>
+              <span v-if="item.cpa > 0.1" class="text-xs text-slate-500 dark:text-slate-400">CPA ≈ {{ item.cpa.toFixed(1) }}</span>
             </div>
             <div v-if="item.log.tags.length" class="flex flex-wrap gap-1.5">
               <span
                 v-for="tag in item.log.tags"
                 :key="tag"
-                class="text-[11px] text-pink-700 dark:text-pink-300"
+                class="text-xs text-pink-700 dark:text-pink-300"
               >#{{ TAG_LABEL[tag] ? t(TAG_LABEL[tag]) : tag }}</span>
             </div>
             <p v-if="item.log.note" class="text-slate-600 dark:text-slate-300 break-words">{{ item.log.note }}</p>

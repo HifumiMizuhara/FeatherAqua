@@ -197,7 +197,7 @@ onUnmounted(() => {
   <div v-if="comparison" class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 p-3 sm:p-4 space-y-3">
     <div class="flex items-center justify-between gap-2">
       <h3 class="text-xs font-bold text-slate-800 dark:text-slate-100">{{ t('lab.compareTitle') }}</h3>
-      <span class="text-[10px] text-slate-500 dark:text-slate-400">
+      <span class="text-xs text-slate-500 dark:text-slate-400">
         {{ mode === 'causal' ? t('lab.causal') : t('lab.retrospective') }}
       </span>
     </div>

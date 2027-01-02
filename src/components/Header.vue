@@ -43,7 +43,7 @@ function onNavClick(e: MouseEvent, id: string) {
         </div>
         <div class="min-w-0">
           <h1 class="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white leading-tight">FeatherAqua</h1>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block md:hidden xl:block truncate leading-tight">
+          <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block md:hidden xl:block truncate leading-tight">
             {{ t('metrics.subtitle') }}
           </p>
         </div>
@@ -66,7 +66,7 @@ function onNavClick(e: MouseEvent, id: string) {
           {{ tab.label }}
           <span
             v-if="tab.badge"
-            class="min-w-[1.25rem] px-1 py-px text-[10px] leading-none rounded-full text-center"
+            class="min-w-[1.25rem] px-1 py-px text-xs leading-none rounded-full text-center"
             :class="activeTab === tab.id ? 'bg-pink-100 text-pink-700 dark:bg-pink-900/60 dark:text-pink-200' : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'"
           >{{ tab.badge }}</span>
         </a>
@@ -108,7 +108,7 @@ function onNavClick(e: MouseEvent, id: string) {
         :href="tab.id === 'home' ? '#home' : `#${tab.id}`"
         :aria-current="activeTab === tab.id ? 'page' : undefined"
         @click="onNavClick($event, tab.id)"
-        class="relative flex flex-col items-center justify-center gap-0.5 h-14 text-[10px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-pink-500"
+        class="relative flex flex-col items-center justify-center gap-0.5 h-14 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-pink-500"
         :class="activeTab === tab.id ? 'text-pink-600 dark:text-pink-300' : 'text-slate-500 dark:text-slate-400'"
       >
         <span class="relative">

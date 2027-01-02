@@ -75,14 +75,14 @@ const segBtn = (on: boolean) =>
           <Database class="w-4 h-4 text-indigo-500" aria-hidden="true" />
           <h2 class="text-sm font-bold text-slate-900 dark:text-slate-100">{{ t('nav.data') }}</h2>
         </div>
-        <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+        <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
           {{ backupStatusText }}
         </span>
       </div>
       <p class="text-xs text-slate-500 dark:text-slate-400">
         {{ t('nav.summary', { n: eventCount, m: labCount }) }}
       </p>
-      <p class="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 rounded-xl px-3 py-2">
+      <p class="text-xs leading-relaxed text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 rounded-xl px-3 py-2">
         {{ t('nav.storageHint') }}
       </p>
 
@@ -129,7 +129,7 @@ const segBtn = (on: boolean) =>
           <ShieldAlert class="w-4 h-4 text-red-500 shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <div class="text-xs font-bold text-red-700 dark:text-red-400">{{ t('nav.danger') }}</div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ t('nav.clearHint') }}</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400">{{ t('nav.clearHint') }}</div>
           </div>
         </div>
         <button
@@ -191,7 +191,7 @@ const segBtn = (on: boolean) =>
         </span>
       </label>
       <p v-if="isNotificationSupported()" class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{{ t('routine.notifHint') }}</p>
-      <p v-if="notifDenied" class="text-[11px] text-amber-700 dark:text-amber-400">{{ t('routine.notifDenied') }}</p>
+      <p v-if="notifDenied" class="text-xs text-amber-700 dark:text-amber-400">{{ t('routine.notifDenied') }}</p>
     </section>
 
     <!-- About & Shortcuts -->
@@ -201,19 +201,19 @@ const segBtn = (on: boolean) =>
           <Info class="w-4 h-4 text-pink-500" aria-hidden="true" />
           <h2>{{ t('nav.about') }}</h2>
         </div>
-        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">v1.0</span>
+        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">v1.0</span>
       </div>
       <p class="font-semibold text-slate-700 dark:text-slate-300">{{ t('metrics.sources') }}</p>
       <p class="leading-relaxed">{{ t('metrics.modelDetails') }}</p>
       <p class="leading-relaxed">{{ t('metrics.calibrationDetails') }}</p>
-      <div class="hidden md:flex items-start gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+      <div class="hidden md:flex items-start gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
         <Keyboard class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
         <div class="space-y-0.5">
           <span class="font-semibold text-slate-700 dark:text-slate-300">{{ t('nav.shortcutsTitle') }}</span>
-          <p class="font-mono text-[10px]">N: {{ t('nav.record') }} · 1–4: {{ t('nav.main') }} · /: {{ t('events.search') }}</p>
+          <p class="font-mono text-xs">N: {{ t('nav.record') }} · 1–4: {{ t('nav.main') }} · /: {{ t('events.search') }}</p>
         </div>
       </div>
-      <div class="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 p-3 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+      <div class="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
         <AlertTriangle class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
         <span>{{ t('nav.disclaimer') }}</span>
       </div>

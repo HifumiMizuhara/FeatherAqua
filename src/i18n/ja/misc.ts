@@ -20,7 +20,7 @@ export default {
   sublingual: "舌下投与",
   oral: "経口",
   applyPatch: "パッチ貼付",
-  removePatch: "パッチ除去",
+  removePatch: "パッチを剥がす",
   gel: "経皮ジェル",
   injection: "筋注/皮下注",
   e2: "17β-エストラジオール (Estradiol)",

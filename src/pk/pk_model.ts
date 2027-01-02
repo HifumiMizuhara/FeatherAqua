@@ -568,6 +568,7 @@ export class PkSimulator {
   private compiledCpa: CompiledCpaEvent[];
   private weightPoints: WeightPoint[];
   private calibration: Calibrator | null = null;
+  private calibrationSteps: number[] = [];
   private estCacheT = NaN;
   private estCache: CalibEstimate | null = null;
 
@@ -702,6 +703,7 @@ export class PkSimulator {
       (l) => Number.isFinite(l.timeH) && l.timeH >= firstDoseH && Number(l.concValue) > 0
     );
     this.calibration = hasPostDose ? createCalibrator(model, mode, labs, this.drugModel) : null;
+    this.calibrationSteps = this.calibration ? labs.map((l) => l.timeH).filter(Number.isFinite).sort((a, b) => a - b) : [];
     this.estCacheT = NaN;
     this.estCache = null;
     return this;
@@ -799,8 +801,17 @@ export class PkSimulator {
    * Zero (= 0): peak (Cmax), trough (Cmin), or steady plateau.
    */
   dCdtAt(tH: number, deltaH = 0.005): number {
-    const t1 = Math.max(0, tH - deltaH);
-    const t2 = tH + deltaH;
+    let t1 = Math.max(0, tH - deltaH);
+    let t2 = tH + deltaH;
+    // The calibrated curve steps at each lab result; a difference across the step is not a real rate.
+    for (const h of this.calibrationSteps) {
+      if (h <= t1 || h > t2) continue;
+      if (h <= tH) t1 = h;
+      else {
+        t2 = h - 1e-6;
+        break;
+      }
+    }
     const dt = t2 - t1;
     if (dt <= 0) return 0.0;
     const c1 = this.concentrationAt(t1);
